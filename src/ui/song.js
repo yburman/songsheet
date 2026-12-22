@@ -1,5 +1,5 @@
 // The song page: chords over lyrics, strumming, capo, key and playback.
-import { bookChart, isTimed, layOut, LONGEST_LYRICS } from "../chart.js";
+import { bookChart, hasChords, isTimed, layOut, LONGEST_LYRICS } from "../chart.js";
 import * as library from "../data/library.js";
 import { videoId } from "../sources.js";
 import { chordName, easiestCapo, keyName, same, shape, speller, voicings } from "../theory.js";
@@ -8,6 +8,7 @@ import { $, boxOpen, button, clock, closeBox, done, el, field, openBox, sureButt
 import { filePlayer, silentPlayer, youtubePlayer } from "./players.js";
 import { sendBox } from "./send.js";
 import { pluckChord } from "./sound.js";
+import { drawTab, tabBox } from "./tab.js";
 
 let song = null, chart = null, sheet = [], view = null, useRecording = null;
 let shown = [];       // the shape for each chord, or null where simplifying made it a repeat
@@ -67,7 +68,7 @@ addEventListener("pagehide", saveNow);
 /* ---------- Drawing ---------- */
 
 function head() {
-  document.title = `${song.title} chords`;
+  document.title = `${song.title} ${hasChords(chart) ? "chords" : "tab"}`;
   $("title").textContent = song.title;
   $("by").textContent = [song.artist, isTimed(chart) && `${Math.round(chart.bpm)} bpm`].filter(Boolean).join(", ");
   $("total").textContent = clock(chart.duration);
@@ -93,12 +94,13 @@ function relay() {
 /** Says where the chords came from, and how far to trust them. */
 function drawOrigin() {
   const { book } = chart, timed = isTimed(chart), kids = [];
+  if (!hasChords(chart)) return $("origin").replaceChildren();
   if (!timed) {
     kids.push(el("b", "", "From the chord database, not verified."), ` Written by people for “${book.title}” by ${book.artist}. ${book.checked ? "Its key matches the real recording, so it is probably the right song, but single chords can be wrong." : "Its key doesn't match the real recording, so it may be written for a capo, or belong to another song."}`);
     const n = book.others?.versions.length ?? 1;
     if (n > 1) {
       kids.push(" ", button("inline", `Version ${book.others.pick + 1} of ${n}: show next`, () => {
-        chart = { ...bookChart(book, book.others.versions, (book.others.pick + 1) % n, chart.lyrics), offset: chart.offset };
+        chart = { ...bookChart(book, book.others.versions, (book.others.pick + 1) % n, chart.lyrics), offset: chart.offset, ...(chart.tab && { tab: chart.tab }) };
         head();
         relay();
         saveSoon();
@@ -135,9 +137,36 @@ function render() {
   drawShapes();
   drawSheet();
   drawStrum();
+  arrange();
   live = { chord: -1, row: -1, slot: -1 };
   tick();
 }
+
+/** Chords and tab sit side by side when the song has both. With only one of them, that one gets the page to itself. */
+function arrange() {
+  const both = hasChords(chart) && !!chart.tab, show = both ? view.show ?? "both" : chart.tab ? "tab" : "chords";
+  $("tab-chords").textContent = both ? "Chords & Tab" : chart.tab ? "Tab" : "Chords";
+  $("tab-strum").hidden = !hasChords(chart);
+  $("add-tab").hidden = !!chart.tab;
+  $("show").hidden = !both;
+  for (const b of $("show").children) b.setAttribute("aria-pressed", b.dataset.show === show);
+  $("pane-chords").hidden = show === "tab";
+  $("pane-tab").hidden = show === "chords";
+  $("tools").hidden = show === "tab";
+  $("player").classList.toggle("both", show === "both");
+  drawTab(chart.tab, view.capo || view.shift);
+}
+function changeTab(tab) {
+  const { tab: _, ...rest } = chart;
+  chart = tab ? { ...rest, tab } : rest;
+  if (tab && !_) view.show = "both";
+  render();
+  saveSoon();
+}
+const openTab = () => tabBox({ tab: chart.tab, chart, only: !hasChords(chart), audio: isTimed(chart) ? audio : null }, changeTab);
+$("add-tab").onclick = $("edit-tab").onclick = openTab;
+for (const b of $("show").children) b.onclick = () => { change({ show: b.dataset.show }); window.scrollTo(0, 0); };
+
 function change(next) { Object.assign(view, next); render(); saveSoon(); }
 
 function drawShapes() {
@@ -237,7 +266,7 @@ function editBox() {
   const words = field("Lyrics", { value: chart.lyrics, rows: 8, maxLength: LONGEST_LYRICS, placeholder: "Paste the lyrics, one line per line. Leave empty to use the words that were heard." }, "textarea");
   words.input.dir = "auto";
   const error = el("p", "error"), save = Object.assign(el("button", "primary", "Save"), { type: "submit" });
-  const f = el("form", "stack", title.node, artist.node, link.node, words.node, error, save);
+  const f = el("form", "stack", title.node, artist.node, link.node, ...(hasChords(chart) ? [words.node] : []), error, save);
   f.onsubmit = (e) => {
     e.preventDefault();
     const youtube = link.input.value.trim() ? videoId(link.input.value) : null;
@@ -274,6 +303,7 @@ function tab(which) {
     $(`tab-${t}`).tabIndex = t === which ? 0 : -1;
     $(`view-${t}`).hidden = t !== which;
   }
+  if (which === "chords") drawTab(chart.tab, view.capo || view.shift);
   if (which !== "strum") preview.stop();
   window.scrollTo(0, 0);
 }
@@ -397,7 +427,7 @@ function drawSource() {
     kids.push(s);
   }
   if (!isTimed(chart)) {
-    kids.push(el("span", "", mode === "video" ? "The page scrolls evenly, not in time with the video." : "Play scrolls the page."), picker("Add a recording to check and time this", (file) => useRecording({ ...song, chart: { ...chart, view: { ...view } } }, file)));
+    kids.push(el("span", "", mode === "video" ? "The page scrolls evenly, not in time with the video." : "Play scrolls the page."), picker(hasChords(chart) ? "Add a recording to check and time this" : "Add a recording to get chords", (file) => useRecording({ ...song, chart: { ...chart, view: { ...view } } }, file)));
   } else if (mode === "video") {
     const nudge = (d) => () => { chart.offset = Math.round(((chart.offset || 0) + d) * 100) / 100; saveSoon(); tick(); };
     const slower = button("plain", "Later", nudge(0.2)), sooner = button("plain", "Earlier", nudge(-0.2));
@@ -426,7 +456,8 @@ function find(list, t, start) {
 function tick() {
   if (!song) return;
   const t = now(), paused = player?.paused ?? true;
-  if (!isTimed(chart)) return glide(t, paused);
+  if (!isTimed(chart) || $("pane-chords").hidden) glide(t, paused);
+  if (!isTimed(chart)) return;
   if (loop?.to != null && !paused && (t >= loop.end - 0.03 || t < loop.start - 0.5)) seek(loop.start);
   $("now").textContent = clock(t);
   if (document.activeElement !== $("seek") || !paused) $("seek").value = t;
@@ -449,7 +480,7 @@ function tick() {
     rows[live.row]?.classList.remove("live");
     rows[r]?.classList.add("live");
     live.row = r;
-    if (r >= 0 && !paused && !$("view-chords").hidden && Date.now() - scrolledAt > 4000) {
+    if (r >= 0 && !paused && !$("view-chords").hidden && !$("pane-chords").hidden && Date.now() - scrolledAt > 4000) {
       const top = rows[r].getBoundingClientRect().top + scrollY - innerHeight * 0.4;
       window.scrollTo({ top, behavior: "smooth" });
     }
@@ -470,7 +501,7 @@ function glide(t, paused) {
   const gone = t - glided.t, whole = player?.length || chart.duration;
   glided.t = t;
   if (paused || gone <= 0 || gone > 1 || Date.now() - scrolledAt < 4000 || $("view-chords").hidden) return;
-  glided.rest += (gone * $("sheet").offsetHeight) / whole;
+  glided.rest += (gone * $("panes").offsetHeight) / whole;
   const step = Math.floor(glided.rest); // browsers only scroll by whole pixels
   glided.rest -= step;
   if (step) window.scrollBy({ top: step, behavior: "instant" });

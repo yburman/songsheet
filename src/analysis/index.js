@@ -90,3 +90,20 @@ export async function analyze(blob, { language = "en", onStep = () => {}, signal
   };
   try { return await Promise.race([work(), cancelled]); } finally { stop(); }
 }
+
+/** Notes of a solo guitar: [{ onset, string, fret }], string 1 being the thinnest. */
+export async function hearGuitar(blob, { onStep = () => {}, signal }) {
+  onStep("Reading the audio", 0);
+  const y = await decode(blob);
+  if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+  const h = helper(new Worker(new URL("./tab.worker.js", import.meta.url), { type: "module" }));
+  const cancelled = new Promise((_, no) => signal?.addEventListener("abort", () => no(new DOMException("Stopped", "AbortError"))));
+  cancelled.catch(() => {});
+  try {
+    const dsp = new URL(`${import.meta.env.BASE_URL}models/guitab-dsp.json`, document.baseURI).href;
+    return await Promise.race([h.ask("notes", { y, dsp }, { onProgress: ({ step, f }) => onStep(step, f) }), cancelled]);
+  } catch (e) {
+    if (e.message === "download") throw new Problem("The tab model could not be downloaded. Check your connection and try again.");
+    throw e;
+  } finally { h.stop(); }
+}

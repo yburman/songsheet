@@ -107,6 +107,18 @@ header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: .
 #origin b { color: var(--text); } .inline { padding: 0; color: var(--chord); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .section { color: var(--soft); font-size: .8125rem; margin-top: 1rem; }
 
+/* Guitar tab */
+.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace !important; font-size: .875rem; white-space: pre; overflow-x: auto; }
+.off { position: absolute; clip-path: inset(50%); } summary { color: var(--soft); font-weight: 600; line-height: 44px; cursor: pointer; }
+#add-tab { margin-left: auto; color: var(--chord); } #show { width: max-content; margin: .9rem 1rem 0; }
+#pane-tab { padding: .75rem 0 40vh; min-width: 0; } #pane-tab .bar { display: flex; align-items: center; justify-content: space-between; padding: 0 1rem; } #pane-tab h2 { font-size: 1.125rem; }
+#tab-origin b { color: var(--text); }
+#tab-sheet { padding: .25rem 0; margin: 0 1rem; } #tab-sheet h3 { font-size: 1rem; margin: 1.25rem 0 .4rem; } #tab-sheet .gap { height: .6rem; }
+#tab-sheet pre, #tab-sheet p { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: .875rem; line-height: 1.35; } #tab-sheet p { white-space: pre-wrap; }
+#tab-sheet pre { color: #7d8b99; margin-bottom: .9rem; overflow-x: auto; } #tab-sheet pre b { color: var(--text); font-weight: 700; } #tab-sheet .names, #tab-sheet .chords { color: var(--chord); font-weight: 700; }
+.both #sheet { padding-bottom: 1rem; }
+dialog .draft { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); } dialog h3 { font-size: 1rem; } dialog .draft .done { margin-top: 0; } dialog progress { margin-bottom: 1rem; }
+
 /* Strumming */
 #view-strum { padding: 1.5rem 1rem; }
 .strum { display: flex; background: var(--panel); border-radius: 16px; padding: 1.25rem .5rem; margin-bottom: 1.25rem; }
@@ -164,6 +176,8 @@ dialog .primary { width: 100%; } dialog .done { margin-top: .75rem; } #arriving 
   .strum.many { flex-wrap: wrap; } .strum.many .slot { flex: 0 0 12.5%; }
 }
 @media (min-width: 900px) {
+  #player.both { max-width: 88rem; } .both #panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .both #sheet { padding-bottom: 40vh; }
+  .both #pane-tab { position: sticky; top: 11.5rem; max-height: calc(100dvh - 20rem); overflow-y: auto; border-left: 1px solid var(--line); padding-bottom: 1rem; }
   .shape { width: 96px; } #sheet { font-size: 1.3125rem; } .chord { font-size: 1.125rem; }
   #video { position: absolute; bottom: calc(100% + 1rem); right: 1rem; margin: 0; }
 }

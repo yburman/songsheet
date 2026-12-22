@@ -32,6 +32,7 @@
         <option value="en">English</option><option value="ar">Arabic</option><option value="nl">Dutch</option><option value="fr">French</option><option value="de">German</option><option value="el">Greek</option><option value="he">Hebrew</option><option value="hi">Hindi</option><option value="id">Indonesian</option><option value="it">Italian</option><option value="ko">Korean</option><option value="pl">Polish</option><option value="pt">Portuguese</option><option value="ru">Russian</option><option value="es">Spanish</option><option value="sv">Swedish</option><option value="tr">Turkish</option><option value="uk">Ukrainian</option><option value="">Nothing, it's instrumental</option>
       </select></label>
     <label class="entry"><span>Lyrics <em>(optional)</em></span><textarea id="lyrics" rows="3" dir="auto" placeholder="Paste them to see the chords over the words."></textarea></label>
+    <details id="own-tab"><summary>Paste a guitar tab</summary><label class="entry"><span class="off">Guitar tab</span><textarea id="tab-text" class="mono" rows="7" wrap="off" spellcheck="false" placeholder="e|-----0---|&#10;B|---1---1-|&#10;G|-0-------|&#10;D|---------|&#10;A|-3-------|&#10;E|---------|"></textarea></label></details>
     <button class="primary" type="submit">Get chords</button>
   </form>
   <p id="error" role="alert" hidden></p>
@@ -67,6 +68,12 @@
     <li><b>Chords.</b> A neural network trained on labelled songs picks the chord at each moment. It is good with clear guitar, piano and band recordings, and weaker with dense mixes and unusual chords.</li>
     <li><b>Words.</b> A small speech recognition model writes down the singing and notes when each word falls. It mishears some words, so pasting the lyrics gives a better page.</li>
   </ul>
+  <h2>Guitar tabs</h2>
+  <p>A tab shows which string and fret to play, note by note. It is kept apart from the chords: a song can have either, or both side by side.</p>
+  <ul>
+    <li><b>Pasted tabs</b> are shown as written. The app doesn't check them.</li>
+    <li><b>AI drafts</b> come from a neural network that listens to your recording. It was trained on guitar playing alone, so singing, drums or other instruments spoil the result. Even with one guitar, expect to fix notes by ear.</li>
+  </ul>
   <h2>What is ordinary signal processing</h2>
   <ul>
     <li><b>Tempo and beats</b> come from measuring when the sound gets suddenly louder and finding a steady spacing. It can land on half or double the real tempo.</li>
@@ -82,11 +89,11 @@
     <li>Recordings stay on your device and are never uploaded.</li>
     <li>Songs are kept in this browser only. Clearing its data removes them.</li>
     <li><b>Send</b> on a song's page copies its chart to another device. The song is packed into the code or link itself, so whoever has the link has the chart.</li>
-    <li>There are no accounts, ads or tracking. GitHub hosts the site and sees visits to it, as any host does. The speech model is downloaded from Hugging Face the first time you use it.</li>
+    <li>There are no accounts, ads or tracking. GitHub hosts the site and sees visits to it, as any host does. The speech and tab models are downloaded from Hugging Face the first time you use them.</li>
   </ul>
   <p>Only add recordings and lyrics you have the right to use.</p>
   <h2>Built with</h2>
-  <p>Chordonomicon by Kantarelis and others (CC BY-NC 4.0, repacked and shortened), with song names from <a href="https://huggingface.co/datasets/Exgeds/almost-a-million-spotify-tracks" target="_blank" rel="noopener">Exgeds</a> (CC BY 4.0) and maharshipandya (BSD). lv-chordia (MIT) for chords, OpenAI Whisper (MIT) for words, ONNX Runtime (MIT) and Transformers.js (Apache 2.0) to run them in your browser.</p>
+  <p>Chordonomicon by Kantarelis and others (CC BY-NC 4.0, repacked and shortened), with song names from <a href="https://huggingface.co/datasets/Exgeds/almost-a-million-spotify-tracks" target="_blank" rel="noopener">Exgeds</a> (CC BY 4.0) and maharshipandya (BSD). lv-chordia (MIT) for chords, <a href="https://github.com/DanieleMorotti/guitab" target="_blank" rel="noopener">Guitab</a> by Daniele Morotti (code MIT, model CC BY-NC-SA 4.0) for tab drafts, OpenAI Whisper (MIT) for words, ONNX Runtime (MIT) and Transformers.js (Apache 2.0) to run them in your browser.</p>
 </main>
 
 <div id="player" hidden>
@@ -100,8 +107,9 @@
     <div class="tabs" role="tablist">
       <button role="tab" type="button" id="tab-chords" aria-controls="view-chords" aria-selected="true">Chords</button>
       <button role="tab" type="button" id="tab-strum" aria-controls="view-strum" aria-selected="false">Strumming Pattern</button>
+      <button id="add-tab" class="plain" type="button">Add tab</button>
     </div>
-    <div class="tools">
+    <div class="tools" id="tools">
       <button id="capo" class="pill" type="button" aria-haspopup="dialog">Capo</button>
       <button id="key" class="pill" type="button" aria-haspopup="dialog">Key</button>
       <div class="switch" role="group" aria-label="Chord detail">
@@ -110,11 +118,23 @@
     </div>
   </header>
   <section id="view-chords" role="tabpanel" aria-labelledby="tab-chords">
+    <div id="show" class="switch" role="group" aria-label="What to show" hidden>
+      <button type="button" data-show="both">Both</button><button type="button" data-show="chords">Chords</button><button type="button" data-show="tab">Tab</button>
+    </div>
+    <div id="panes">
+    <div id="pane-chords">
     <div id="shapes" role="group" aria-label="Chords in this song"></div>
     <p id="origin" class="hint"></p>
     <p id="shift-note" class="hint" hidden></p>
     <p id="note" class="hint" hidden></p>
     <div id="sheet"></div>
+    </div>
+    <div id="pane-tab" hidden>
+      <div class="bar"><h2>Guitar tab</h2><button id="edit-tab" class="plain" type="button">Edit tab</button></div>
+      <p id="tab-origin" class="hint"></p>
+      <div id="tab-sheet" dir="ltr"></div>
+    </div>
+    </div>
   </section>
   <section id="view-strum" role="tabpanel" aria-labelledby="tab-strum" hidden></section>
   <footer>

@@ -1,5 +1,6 @@
 // A chart is what gets saved for a song: what was heard, plus the reader's own lyrics and settings.
-// { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple }, book? }
+// { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple, show }, book?, tab? }
+// `tab` is a guitar tab kept beside the chords: { source: "pasted" | "ai", text }. A song can have a tab and no chords at all.
 // `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
 // `checked` tells whether the database chart's key matches the real recording's, the only sign that it belongs to the song.
 // `agree` is the share of chords that match the recording, or null when there is no recording: then no time in the chart is real.
@@ -22,8 +23,15 @@ export function makeChart(heard, lyrics = "") {
   };
 }
 
+export const hasChords = (chart) => chart.chords.length > 0;
 /** Whether the times in a chart come from a recording. */
-export const isTimed = (chart) => chart.book?.agree !== null || !chart.book;
+export const isTimed = (chart) => hasChords(chart) && chart.book?.agree !== null;
+
+/** A song that is only a tab. Its length is an easy reading pace, used only for scrolling. */
+export const tabChart = (tab) => ({
+  duration: Math.max(60, tab.text.split("\n").length * 2), bpm: 100, beats: [], chords: [], key: { tonic: 0, minor: false }, strum: null, heard: [], wordsFailed: false,
+  lyrics: "", offset: 0, view: { capo: 0, shift: 0, simple: false }, tab,
+});
 
 /** A chart straight from the database. Each chord gets an equal, made-up length, used only for ordering and scrolling. */
 export function bookChart(song, versions, pick = 0, lyrics = "") {
@@ -50,6 +58,7 @@ export function checkAgainst(chart, song, texts) {
 
 /** Rows to show, and how well the words are timed: "words", "lines", "rough" or "none"; "hand" when nothing is timed. */
 export function layOut(chart) {
+  if (!hasChords(chart)) return { rows: [], timing: "empty" };
   if (!isTimed(chart)) return { rows: layByHand(chart), timing: "hand" };
   const { lines, timing } = align(parseLyrics(chart.lyrics), chart.heard, chart.duration);
   return { rows: buildSheet(lines, chart.chords, chart.beats, chart.duration), timing: lines.length ? timing : "none" };

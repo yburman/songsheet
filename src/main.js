@@ -1,10 +1,11 @@
 // The first page: adding a song, the library, and moving between pages.
 import { analyze, Problem } from "./analysis/index.js";
-import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart } from "./chart.js";
+import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, tabChart } from "./chart.js";
 import * as library from "./data/library.js";
 import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
 import { charts, search } from "./songbook/book.js";
+import { clean, hasTab, LONGEST_TAB } from "./tab/text.js";
 import { keyName } from "./theory.js";
 import { $, closeBox, el, button, sureButton } from "./ui/dom.js";
 import { closeSong, openSong } from "./ui/song.js";
@@ -20,7 +21,7 @@ async function drawLibrary() {
   $("library").hidden = !songs.length;
   $("songs").replaceChildren(...songs.map((s) => {
     const open = button("open", "", () => (location.hash = s.id));
-    open.append(el("b", "", s.title), el("span", "", [s.artist, `Key of ${keyName(s.chart.key)}`, isTimed(s.chart) ? `${Math.round(s.chart.bpm)} bpm` : "from the chord database"].filter(Boolean).join(", ")));
+    open.append(el("b", "", s.title), el("span", "", [s.artist, ...(hasChords(s.chart) ? [`Key of ${keyName(s.chart.key)}`, isTimed(s.chart) ? `${Math.round(s.chart.bpm)} bpm` : "from the chord database", s.chart.tab && "with guitar tab"] : ["Guitar tab"])].filter(Boolean).join(", ")));
     const del = sureButton("del", "Remove", "Remove for good?", async () => {
       try { await library.remove(s.id); await drawLibrary(); } catch (e) { fail(e.message); }
     });
@@ -34,6 +35,7 @@ async function drawLibrary() {
 const form = $("add"), picked = { file: null, auto: { title: "", artist: "" }, found: [], replaces: null };
 const FILE_HINT = $("file-name").textContent;
 $("lyrics").maxLength = LONGEST_LYRICS;
+$("tab-text").maxLength = LONGEST_TAB;
 
 /** Fill in names we worked out, without touching anything the person typed. */
 function suggest({ title, artist }) {
@@ -117,6 +119,7 @@ function clearForm() {
   $("link-help").textContent = "";
   $("drop").classList.remove("full");
   $("sung").hidden = true;
+  $("own-tab").open = false;
   look();
 }
 /** Bring a song back to the form with a recording, to be listened to. */
@@ -124,6 +127,7 @@ function addRecording(song, file) {
   clearForm();
   $("link").value = song.youtube ? `https://youtu.be/${song.youtube}` : "";
   $("lyrics").value = song.chart.lyrics;
+  if (song.chart.tab?.source === "pasted") { $("tab-text").value = song.chart.tab.text; $("own-tab").open = true; }
   $("song-title").value = song.title;
   $("song-artist").value = song.artist;
   setFile(file);
@@ -147,7 +151,10 @@ form.onsubmit = async (e) => {
   const refused = picked.refused && !chosen();
   const match = chosen(), { file, found, replaces } = picked;
   const lyrics = $("lyrics").value, title = $("song-title").value.trim() || "Untitled", artist = $("song-artist").value.trim();
-  if (!file && !match) {
+  const text = clean($("tab-text").value);
+  if (text && !hasTab(text)) return fail("No tab found in the text you pasted. A tab has six lines of dashes and fret numbers, one for each string.");
+  const tab = text ? { source: "pasted", text } : replaces?.chart.tab?.source === "ai" ? replaces.chart.tab : null;
+  if (!file && !match && !tab) {
     return fail(found.length ? "Choose one of the songs found in the chord database, or add an audio file."
       : $("song-title").value.trim() ? "This song isn't in the chord database, so add an audio file for AI to listen to. YouTube doesn't let apps take the sound from its videos."
         : "Paste a YouTube link, type a song title, or add an audio file.");
@@ -156,7 +163,7 @@ form.onsubmit = async (e) => {
   if (!file) {
     fail("");
     try {
-      const song = await library.save({ ...about, chart: bookChart(match, await charts(match), 0, lyrics) });
+      const song = await library.save({ ...about, chart: match ? { ...bookChart(match, await charts(match), 0, lyrics), ...(tab && { tab }) } : tabChart(tab) });
       clearForm();
       location.hash = song.id;
     } catch (err) { fail(err.message); }
@@ -178,6 +185,7 @@ form.onsubmit = async (e) => {
     if (same) {
       try { chart = checkAgainst(chart, same, (await charts(same)).map((c) => c.text)); } catch (err) { console.warn("chord database", err); }
     }
+    if (tab) chart.tab = tab;
     if (replaces) chart.view = { ...chart.view, ...replaces.chart.view };
     const song = await library.save({ ...about, chart });
     // The chart is what matters. If the recording doesn't fit on the device, it can be added again later.
