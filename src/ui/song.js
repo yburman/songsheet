@@ -8,19 +8,18 @@ import { $, boxOpen, button, clock, closeBox, done, el, field, openBox, sureButt
 import { filePlayer, silentPlayer, youtubePlayer } from "./players.js";
 import { pluckChord } from "./sound.js";
 
-let song = null, chart = null, sheet = [], view = null, onSaved = () => {};
+let song = null, chart = null, sheet = [], view = null;
 let shown = [];       // the shape for each chord, or null where simplifying made it a repeat
 let marks = [];       // elements for each chord
 let rows = [], loop = null, scrolledAt = 0;
 let live = { chord: -1, row: -1, slot: -1 };
 let player = null, audio = null, mode = "silent", speed = 1, opened = 0, wasPlaying = false;
 
-export async function openSong(id, saved) {
+export async function openSong(id) {
   const found = await library.get(id);
   if (!found) throw new Error("That song isn't on this device.");
   closeSong();
   const mine = ++opened;
-  onSaved = saved;
   song = found;
   chart = song.chart;
   view = { capo: 0, shift: 0, simple: false, ...chart.view };
@@ -56,10 +55,9 @@ async function saveNow() {
   if (!saving || !song) return;
   clearTimeout(saving);
   saving = 0;
-  const { id } = song, next = { ...song, chart: { ...chart, view: { ...view } } }, tell = onSaved;
+  const { id } = song, next = { ...song, chart: { ...chart, view: { ...view } } };
   try {
-    const now = await library.get(id); // sync may have changed the owner meanwhile
-    if (now) { await library.save({ ...next, owner: now.owner }); tell(); }
+    if (await library.get(id)) await library.save(next); // not if another tab removed it
   } catch (e) { note(e.message); }
 }
 addEventListener("pagehide", saveNow);
@@ -231,7 +229,6 @@ function editBox() {
   const remove = sureButton("plain danger", "Remove this song", "Press again to remove it", async () => {
     clearTimeout(saving); saving = 0;
     await library.remove(song.id);
-    onSaved();
     location.hash = "";
   });
   openBox(el("h2", "", "Edit song"), f, remove, button("done", "Cancel", closeBox));

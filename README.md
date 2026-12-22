@@ -3,30 +3,17 @@
 Add a song and get its chords over the lyrics, with fingerings, a strumming pattern, capo and key changes. All listening happens in the visitor's browser, so there is no processing server to pay for.
 
 ## Put it online
+GitHub Pages hosts it for free, with no database and no other accounts.
 
-You need free accounts at GitHub, Supabase and Vercel. None of them needs a card for this.
+1. On a free GitHub account the repository must be **public** for Pages to work.
+2. In the repository, open **Settings > Pages** and set **Source** to **GitHub Actions**.
+3. Every push to `main` then tests, builds and publishes the site (`.github/workflows/pages.yml`). The first time, you may need to press **Run workflow** in the **Actions** tab.
 
-**1. Supabase (accounts and saved songs)**
-1. Create a project on the Free plan.
-2. Open **SQL Editor**, paste all of `supabase/schema.sql`, press **Run**.
-3. Open **Authentication > Sign In / Providers > Email** and turn **Confirm email** off. Supabase's built-in email only reaches the project's own team, so with it on nobody else could sign up.
-4. In the project's **Connect** window or API key settings, copy the **Project URL** and the **publishable** key (starts with `sb_publishable_`). Never use the secret key here.
-
-**2. Vercel (the website)**
-1. Choose **Add New > Project** on the Hobby plan and import this repository.
-2. Under **Environment Variables** add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` with the two values from step 1.
-3. Press **Deploy**.
-
-Every push to `main` puts a new version online. After changing an environment variable, redeploy.
-
-**3. Tell Supabase the address.** In **Authentication > URL Configuration**, set **Site URL** to your `https://….vercel.app` address.
-
-Without the two variables the app still works, and songs are saved in the browser only.
+The address is `https://<your name>.github.io/<repository>/`.
 
 ## Good to know
-- There is no password reset yet. It needs an email sender such as Brevo's free plan, set under Supabase's **SMTP settings**.
-- Supabase pauses a free project after about a week without use. Songs on the device still open. Press **Restore** in Supabase to bring accounts back.
-- Vercel's Hobby plan is for personal, non-commercial use. It pauses the site if the free limits are passed.
+- Songs are saved in each visitor's own browser. They don't move between devices, and clearing browser data removes them.
+- GitHub Pages is for sites that aren't a business, with a soft limit of 100 GB of traffic a month.
 
 ## Run it on a computer
 Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the checks.
@@ -43,7 +30,6 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 | Strumming | `src/analysis/strumming.js` | estimate |
 | Capo, keys, fingerings | `src/theory.js` | music theory |
 | Songs on the device | `src/data/library.js` | |
-| Accounts and online songs | `src/data/account.js`, `supabase/schema.sql` | |
 | Pages | `index.html`, `src/main.js`, `src/ui` | |
 
 To swap a model or move a step to a server, change its function in `src/analysis/index.js`.

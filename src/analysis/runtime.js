@@ -2,7 +2,7 @@
 import wasm from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import loader from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url";
 
-const CHORD_MODEL = "/models/chords-v1.onnx";
+const CHORD_MODEL = `${import.meta.env.BASE_URL}models/chords-v1.onnx`;
 
 async function bytes(url) {
   const r = await fetch(url);

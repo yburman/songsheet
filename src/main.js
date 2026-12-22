@@ -1,64 +1,31 @@
-// The first page: adding a song, the library, the account, and moving between pages.
+// The first page: adding a song, the library, and moving between pages.
 import { analyze, Problem } from "./analysis/index.js";
 import { LONGEST_LYRICS, makeChart } from "./chart.js";
-import { accountsOn, cloud, onUser } from "./data/account.js";
 import * as library from "./data/library.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
 import { keyName } from "./theory.js";
-import { accountBox } from "./ui/account.js";
 import { $, closeBox, el, button, sureButton } from "./ui/dom.js";
 import { closeSong, openSong } from "./ui/song.js";
 import "./style.css";
 
-let user = null, work = null;
+let work = null;
 const fail = (message) => { $("error").textContent = message; $("error").hidden = !message; };
 
 /* ---------- Library ---------- */
 
 async function drawLibrary() {
   const songs = await library.list();
-  $("library").hidden = !songs.length && !user;
+  $("library").hidden = !songs.length;
   $("songs").replaceChildren(...songs.map((s) => {
     const open = button("open", "", () => (location.hash = s.id));
     open.append(el("b", "", s.title), el("span", "", [s.artist, `Key of ${keyName(s.chart.key)}`, `${Math.round(s.chart.bpm)} bpm`].filter(Boolean).join(", ")));
     const del = sureButton("del", "Remove", "Remove for good?", async () => {
-      try { await library.remove(s.id); await drawLibrary(); sync(); } catch (e) { fail(e.message); }
+      try { await library.remove(s.id); await drawLibrary(); } catch (e) { fail(e.message); }
     });
     del.setAttribute("aria-label", `Remove ${s.title}`);
     return el("li", "", open, del);
   }));
 }
-
-let syncing = null, again = false;
-function sync() {
-  if (!user) return Promise.resolve();
-  if (syncing) { again = true; return syncing; }
-  const owner = user.id;
-  $("where").textContent = "Saving to your account…";
-  syncing = (async () => {
-    try {
-      do { again = false; await library.sync(cloud, owner); } while (again && user?.id === owner);
-      $("where").textContent = "Saved to your account";
-    } catch (e) {
-      $("where").textContent = `Saved on this device. Your account could not be updated: ${e.message}`;
-      throw e;
-    } finally { syncing = null; await drawLibrary(); }
-  })();
-  syncing.catch(() => {});
-  return syncing;
-}
-addEventListener("online", sync);
-
-$("account").hidden = !accountsOn;
-$("account").onclick = () => accountBox(user, { beforeLeaving: sync });
-onUser(async (next) => {
-  const last = user;
-  user = next;
-  $("account").textContent = user ? "Account" : "Sign in";
-  $("where").textContent = accountsOn ? "Saved on this device. Sign in to keep them on all your devices." : "Saved in this browser";
-  if (last && last.id !== user?.id) { await library.forget(last.id); location.hash = ""; }
-  if (user) sync(); else drawLibrary().catch(() => {});
-}).catch(() => {});
 
 /* ---------- Adding a song ---------- */
 
@@ -137,7 +104,6 @@ form.onsubmit = async (e) => {
     $("drop").classList.remove("full");
     $("more").hidden = true;
     location.hash = song.id;
-    sync();
   } catch (err) {
     if (err.name !== "AbortError") {
       console.error(err);
@@ -158,7 +124,7 @@ async function route() {
   const id = location.hash.slice(1);
   closeBox();
   if (id && id !== "about") {
-    try { return await openSong(id, sync); } catch (e) { fail(e.message); return location.replace("#"); }
+    try { return await openSong(id); } catch (e) { fail(e.message); return location.replace("#"); }
   }
   closeSong();
   document.title = id ? "How Songsheet works" : "Songsheet: chords for any song";

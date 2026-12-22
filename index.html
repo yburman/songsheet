@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#15191e">
 <meta name="description" content="Add a song and get its chords over the lyrics, with fingerings, a strumming pattern, capo and key changes. Free, and your recordings stay on your device.">
@@ -13,7 +15,7 @@
 </head>
 <body>
 <main id="home">
-  <nav><a href="#about">How it works</a><button id="account" type="button" hidden>Sign in</button></nav>
+  <nav><a href="#about">How it works</a></nav>
   <h1>Songsheet</h1>
   <p class="lede">Add a song to get its chords over the lyrics, and how to strum it.</p>
   <form id="add" class="stack" novalidate>
@@ -42,7 +44,7 @@
   </section>
   <section id="library" hidden>
     <h2>Your songs</h2>
-    <p id="where" aria-live="polite"></p>
+    <p id="where">Saved in this browser</p>
     <ul id="songs"></ul>
   </section>
 </main>
@@ -69,9 +71,8 @@
   <h2>Your data</h2>
   <ul>
     <li>Recordings stay on your device and are never uploaded.</li>
-    <li>Without an account, songs are kept in this browser only. Clearing its data removes them.</li>
-    <li>With an account, your email and your charts, including lyrics, are saved online. Only you can open them. You can delete the account and everything in it at any time.</li>
-    <li>There are no ads and no tracking. The speech model is downloaded from Hugging Face the first time you use it.</li>
+    <li>Songs are kept in this browser only, so they don't appear on your other devices. Clearing the browser's data removes them.</li>
+    <li>There are no accounts, ads or tracking. GitHub hosts the site and sees visits to it, as any host does. The speech model is downloaded from Hugging Face the first time you use it.</li>
   </ul>
   <p>Only add recordings and lyrics you have the right to use.</p>
   <h2>Built with</h2>
