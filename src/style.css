@@ -192,6 +192,7 @@ dialog .primary { width: 100%; } dialog .done { margin-top: .75rem; } #arriving 
 @media (min-width: 900px) {
   #player.both { max-width: 88rem; } .both #panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .both #sheet { padding-bottom: 40vh; }
   .both #pane-tab { position: sticky; top: var(--head); max-height: calc(100dvh - var(--head) - var(--foot)); overflow-y: auto; border-left: 1px solid var(--line); padding-bottom: 1rem; }
+  .video.both #pane-tab { max-height: calc(100dvh - var(--head) - var(--foot) - 220px); } /* the video sits below it */
   .shape { width: 96px; } #sheet { font-size: 1.3125rem; } .chord { font-size: 1.125rem; }
   #video { position: absolute; bottom: calc(100% + 1rem); right: 1rem; margin: 0; }
 }
