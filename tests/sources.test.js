@@ -11,5 +11,7 @@ test("names", () => {
   assert.deepEqual(names("Some Band - A Song (Official Video) [HD]"), { artist: "Some Band", title: "A Song" });
   assert.deepEqual(names("A Song", "Some Band - Topic"), { artist: "Some Band", title: "A Song" });
   assert.deepEqual(names("03 - Some_Band - Alive"), { artist: "Some Band", title: "Alive" });
+  assert.deepEqual(names("Some Band | A Song (Official Video)", "Some Band"), { artist: "Some Band", title: "A Song" });
+  assert.deepEqual(names("Some Band - A Song | Live at Home", "TV"), { artist: "Some Band", title: "A Song" });
   assert.deepEqual(names("99 Red Things"), { artist: "", title: "99 Red Things" });
 });

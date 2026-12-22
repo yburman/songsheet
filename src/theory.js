@@ -10,9 +10,11 @@ export const INTERVALS = {
   dim: [0, 3, 6], aug: [0, 4, 8], sus2: [0, 2, 7], sus4: [0, 5, 7], "7sus4": [0, 5, 7, 10],
   9: [0, 2, 4, 7, 10], maj9: [0, 2, 4, 7, 11], m9: [0, 2, 3, 7, 10], 11: [0, 2, 4, 5, 7, 10],
   13: [0, 2, 4, 7, 9, 10], dim7: [0, 3, 6, 9], m7b5: [0, 3, 6, 10],
+  // These appear only in the chord database.
+  add9: [0, 2, 4, 7], 5: [0, 7], 6: [0, 4, 7, 9], m6: [0, 3, 7, 9], add11: [0, 4, 5, 7], m11: [0, 3, 5, 7, 10], madd9: [0, 2, 3, 7], mmaj7: [0, 3, 7, 11],
 };
 // Tones that may be left out when a hand runs out of fingers.
-const OPTIONAL = { 7: [7], maj7: [7], m7: [7], "7sus4": [7], 9: [7], maj9: [7], m9: [7], 11: [2, 4, 7], 13: [2, 7] };
+const OPTIONAL = { 7: [7], maj7: [7], m7: [7], "7sus4": [7], 9: [7], maj9: [7], m9: [7], 11: [2, 4, 7], 13: [2, 7], 6: [7], m6: [7], m11: [7] };
 
 const majorTonic = (key, capo) => mod(key.tonic + (key.minor ? 3 : 0) - capo);
 
@@ -24,7 +26,7 @@ export function speller(key, capo = 0) {
 export const keyName = (key, capo = 0) =>
   speller(key, capo)(key.tonic - capo) + (key.minor ? " minor" : " major");
 
-const SIMPLE = { "": "", m: "m", m7: "m", m9: "m", dim: "dim", dim7: "dim", m7b5: "dim" };
+const SIMPLE = { "": "", m: "m", m7: "m", m9: "m", m6: "m", m11: "m", madd9: "m", mmaj7: "m", dim: "dim", dim7: "dim", m7b5: "dim" };
 export const simplify = (c) => ({ ...c, q: SIMPLE[c.q] ?? "", bass: c.root });
 
 /** The shape to finger for a sounding chord with the capo on a fret. */
@@ -53,6 +55,7 @@ const OPEN = Object.fromEntries(Object.entries({
   Dsus2: "x x 0 2 3 0", Dsus4: "x x 0 2 3 3", Asus2: "x 0 2 2 0 0", Asus4: "x 0 2 2 3 0", Esus4: "0 2 2 2 0 0",
   Csus2: "x 3 0 0 1 3", Csus4: "x 3 3 0 1 1", Gsus4: "3 3 0 0 1 3", Gsus2: "3 0 0 0 3 3",
   A7sus4: "x 0 2 0 3 0", D7sus4: "x x 0 2 1 3", E7sus4: "0 2 0 2 0 0",
+  Cadd9: "x 3 2 0 3 0", Gadd9: "3 x 0 2 0 3", E5: "0 2 2 x x x", A5: "x 0 2 2 x x", D5: "x x 0 2 3 x", G5: "3 x 0 0 3 3", Am6: "x 0 2 2 1 2", D6: "x x 0 2 0 2", G6: "3 2 0 0 0 0", E6: "0 2 2 1 2 0", A6: "x 0 2 2 2 2", C6: "x 3 2 2 1 0",
   "G/B": "x 2 0 0 3 3", "D/F#": "2 0 0 2 3 2", "C/E": "0 3 2 0 1 0", "C/G": "3 3 2 0 1 0", "A/C#": "x 4 2 2 2 0",
   "D/A": "x 0 0 2 3 2", "G/D": "x x 0 0 0 3", "E/G#": "4 2 2 1 0 0", "F/C": "x 3 3 2 1 1", "F/A": "x 0 3 2 1 1",
   "Am/G": "3 0 2 2 1 0", "Am/C": "x 3 2 2 1 0", "Am/E": "0 0 2 2 1 0", "Em/G": "3 2 2 0 0 0", "Em/B": "x 2 2 0 0 0",
@@ -66,13 +69,13 @@ const EASY = Object.fromEntries(Object.entries({
 const X = null;
 const MOVE_E = {
   "": [0, 2, 2, 1, 0, 0], m: [0, 2, 2, 0, 0, 0], 7: [0, 2, 0, 1, 0, 0], m7: [0, 2, 0, 0, 0, 0],
-  maj7: [0, X, 1, 1, 0, X], sus4: [0, 2, 2, 2, 0, 0], "7sus4": [0, 2, 0, 2, 0, 0], 9: [0, 2, 0, 1, 0, 2],
+  maj7: [0, X, 1, 1, 0, X], sus4: [0, 2, 2, 2, 0, 0], "7sus4": [0, 2, 0, 2, 0, 0], 9: [0, 2, 0, 1, 0, 2], 5: [0, 2, 2, X, X, X],
 };
 const MOVE_A = {
   "": [X, 0, 2, 2, 2, 0], m: [X, 0, 2, 2, 1, 0], 7: [X, 0, 2, 0, 2, 0], m7: [X, 0, 2, 0, 1, 0],
   maj7: [X, 0, 2, 1, 2, 0], sus2: [X, 0, 2, 2, 0, 0], sus4: [X, 0, 2, 2, 3, 0], "7sus4": [X, 0, 2, 0, 3, 0],
   dim: [X, 0, 1, 2, 1, X], m7b5: [X, 0, 1, 0, 1, X], dim7: [X, 0, 1, -1, 1, X], aug: [X, 0, 3, 2, 2, X],
-  9: [X, 0, -1, 0, 0, X], maj9: [X, 0, -1, 1, 0, X], m9: [X, 0, -2, 0, 0, X], 11: [X, 0, 0, 0, 2, 0], 13: [X, 0, 2, 0, 2, 2],
+  9: [X, 0, -1, 0, 0, X], maj9: [X, 0, -1, 1, 0, X], m9: [X, 0, -2, 0, 0, X], 11: [X, 0, 0, 0, 2, 0], 13: [X, 0, 2, 0, 2, 2], 5: [X, 0, 2, 2, X, X],
 };
 const MOVE_D = { dim7: [X, X, 0, 1, 0, 1] };
 function place(table, openPc, c) {

@@ -1,5 +1,5 @@
 // The song page: chords over lyrics, strumming, capo, key and playback.
-import { layOut, LONGEST_LYRICS } from "../chart.js";
+import { bookChart, isTimed, layOut, LONGEST_LYRICS } from "../chart.js";
 import * as library from "../data/library.js";
 import { videoId } from "../sources.js";
 import { chordName, easiestCapo, keyName, same, shape, speller, voicings } from "../theory.js";
@@ -9,19 +9,20 @@ import { filePlayer, silentPlayer, youtubePlayer } from "./players.js";
 import { sendBox } from "./send.js";
 import { pluckChord } from "./sound.js";
 
-let song = null, chart = null, sheet = [], view = null;
+let song = null, chart = null, sheet = [], view = null, useRecording = null;
 let shown = [];       // the shape for each chord, or null where simplifying made it a repeat
 let marks = [];       // elements for each chord
 let rows = [], loop = null, scrolledAt = 0;
 let live = { chord: -1, row: -1, slot: -1 };
 let player = null, audio = null, mode = "silent", speed = 1, opened = 0, wasPlaying = false;
 
-export async function openSong(id) {
+export async function openSong(id, { addRecording }) {
   const found = await library.get(id);
   if (!found) throw new Error("That song isn't on this device.");
   closeSong();
   const mine = ++opened;
   song = found;
+  useRecording = addRecording;
   chart = song.chart;
   view = { capo: 0, shift: 0, simple: false, ...chart.view };
   loop = null;
@@ -68,7 +69,7 @@ addEventListener("pagehide", saveNow);
 function head() {
   document.title = `${song.title} chords`;
   $("title").textContent = song.title;
-  $("by").textContent = [song.artist, `${Math.round(chart.bpm)} bpm`].filter(Boolean).join(", ");
+  $("by").textContent = [song.artist, isTimed(chart) && `${Math.round(chart.bpm)} bpm`].filter(Boolean).join(", ");
   $("total").textContent = clock(chart.duration);
   $("seek").max = chart.duration;
   $("seek").value = 0;
@@ -80,11 +81,32 @@ function note(text) { $("note").textContent = text; $("note").hidden = !text; }
 function relay() {
   const { rows: r, timing } = layOut(chart);
   sheet = r;
+  drawOrigin();
   note(timing === "none" ? (chart.wordsFailed ? "The lyrics model could not be loaded, so here are the chords in order. You can paste the lyrics instead."
       : "No words were heard in this song, so here are the chords in order. You can paste the lyrics.")
+    : timing === "hand" ? (chart.lyrics.trim() ? "Which word each chord sits on is a guess. Verses and choruses are matched to the chart, and chords are spread out evenly." : "The database has no lyrics. Press Edit to paste them.")
     : timing === "rough" ? "These lyrics could not be matched to the singing, so chords may sit over the wrong words."
       : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "");
   render();
+}
+
+/** Says where the chords came from, and how far to trust them. */
+function drawOrigin() {
+  const { book } = chart, timed = isTimed(chart), kids = [];
+  if (!timed) {
+    kids.push(el("b", "", "From the chord database, not verified."), ` Written by people for “${book.title}” by ${book.artist}. ${book.checked ? "Its key matches the real recording, so it is probably the right song, but single chords can be wrong." : "Its key doesn't match the real recording, so it may be transposed, or belong to another song."}`);
+    const n = book.others?.versions.length ?? 1;
+    if (n > 1) {
+      kids.push(" ", button("inline", `Version ${book.others.pick + 1} of ${n}: show next`, () => {
+        chart = { ...bookChart(book, book.others.versions, (book.others.pick + 1) % n, chart.lyrics), offset: chart.offset };
+        head();
+        relay();
+        saveSoon();
+      }));
+    }
+  } else if (book?.agree) kids.push(el("b", "", "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);
+  else kids.push(el("b", "", "Heard by AI, so expect some mistakes."), book ? " The chord database has a chart under this name, but it doesn't fit your recording, so it wasn't used." : "");
+  $("origin").replaceChildren(...kids);
 }
 
 const bend = () => view.capo - view.shift; // how far shapes sit below the recorded chords
@@ -108,7 +130,7 @@ function render() {
   $("shift-note").hidden = !view.capo && !view.shift;
   $("shift-note").textContent = [
     view.capo && `Capo on fret ${view.capo}: play ${keyName(chart.key, bend())} shapes, and it sounds in ${sounding()}.`,
-    view.shift && `The recording is still in ${keyName(chart.key)}, so these chords won't match it.`,
+    view.shift && isTimed(chart) && `The recording is still in ${keyName(chart.key)}, so these chords won't match it.`,
   ].filter(Boolean).join(" ");
   drawShapes();
   drawSheet();
@@ -146,7 +168,8 @@ function drawSheet() {
       row.classList.add("inst");
       const t = tags(r.tail);
       if (!t.length) row.hidden = true;
-      if (sung && sheet[i - 1]?.type !== "inst") row.append(el("small", "", i ? "Instrumental" : "Intro"));
+      if (r.name) row.append(el("small", "", r.name));
+      else if (r.name === undefined && sung && sheet[i - 1]?.type !== "inst") row.append(el("small", "", i ? "Instrumental" : "Intro"));
       row.append(...t);
     } else {
       row.dir = /[\u0590-\u08ff]/.test(r.words.map((w) => w.w).join("")) ? "rtl" : "ltr";
@@ -160,10 +183,11 @@ function drawSheet() {
       const t = tags(r.tail);
       if (t.length) row.append(el("span", "tail", ...t));
     }
-    row.onclick = () => { seek(r.start); scrolledAt = 0; tick(); };
+    if (isTimed(chart)) row.onclick = () => { seek(r.start); scrolledAt = 0; tick(); };
     return row;
   });
-  $("sheet").replaceChildren(...rows);
+  // Sung sections get their name on a line of its own.
+  $("sheet").replaceChildren(...rows.flatMap((row, i) => (sheet[i].name && sheet[i].type === "lyric" ? [el("p", "section", sheet[i].name), row] : [row])));
   showLoop();
 }
 
@@ -289,7 +313,7 @@ function drawStrum() {
   const panel = $("view-strum"), st = chart.strum;
   preview.stop();
   if (!st) {
-    panel.replaceChildren(el("h2", "", "No clear pattern"), el("p", "", "The rhythm in this recording was too loose to read a repeating strum from. Try one slow downstroke per chord."));
+    panel.replaceChildren(el("h2", "", isTimed(chart) ? "No clear pattern" : "No strumming yet"), el("p", "", !isTimed(chart) ? "The chord database doesn't include strumming. Add a recording and the app will work the pattern out by listening." : "The rhythm in this recording was too loose to read a repeating strum from. Try one slow downstroke per chord."));
     slots = [];
     return;
   }
@@ -334,6 +358,7 @@ async function usePlayer(want) {
   $("video").hidden = want !== "video";
   $("player").classList.toggle("video", want === "video");
   $("play").disabled = true;
+  $("track").hidden = $("loop").hidden = !isTimed(chart);
   drawSource();
   let next;
   try {
@@ -351,6 +376,12 @@ async function usePlayer(want) {
   tick();
 }
 
+function picker(label, use) {
+  const pick = Object.assign(el("input"), { type: "file", accept: "audio/*,video/mp4" });
+  pick.onchange = () => pick.files[0] && use(pick.files[0]);
+  return el("label", "file", el("span", "", label), pick);
+}
+
 /** The line above the controls: what is playing, and how to change it. */
 function drawSource() {
   const kids = [];
@@ -365,7 +396,9 @@ function drawSource() {
     }
     kids.push(s);
   }
-  if (mode === "video") {
+  if (!isTimed(chart)) {
+    kids.push(el("span", "", mode === "video" ? "The page scrolls evenly, not in time with the video." : "Play scrolls the page."), picker("Add a recording to check and time this", (file) => useRecording({ ...song, chart: { ...chart, view: { ...view } } }, file)));
+  } else if (mode === "video") {
     const nudge = (d) => () => { chart.offset = Math.round(((chart.offset || 0) + d) * 100) / 100; saveSoon(); tick(); };
     const slower = button("plain", "Later", nudge(0.2)), sooner = button("plain", "Earlier", nudge(-0.2));
     slower.setAttribute("aria-label", "Move the chords later");
@@ -374,14 +407,11 @@ function drawSource() {
     line.title = "Press this the moment you hear the first chord, to line the video up with the page.";
     kids.push(line, sooner, slower);
   } else if (mode === "silent") {
-    const pick = Object.assign(el("input"), { type: "file", accept: "audio/*,video/mp4" });
-    pick.onchange = async () => {
-      if (!pick.files[0]) return;
-      audio = pick.files[0];
+    kids.push(el("span", "", "The recording isn't on this device. Play scrolls silently."), picker("Add recording", async (file) => {
+      audio = file;
       try { await library.setAudio(song.id, audio); } catch (e) { note(e.message); }
       usePlayer("file");
-    };
-    kids.push(el("span", "", "The recording isn't on this device. Play scrolls silently."), el("label", "file", el("span", "", "Add recording"), pick));
+    }));
   }
   $("source").replaceChildren(...kids);
   $("source").hidden = !kids.length;
@@ -396,6 +426,7 @@ function find(list, t, start) {
 function tick() {
   if (!song) return;
   const t = now(), paused = player?.paused ?? true;
+  if (!isTimed(chart)) return glide(t, paused);
   if (loop?.to != null && !paused && (t >= loop.end - 0.03 || t < loop.start - 0.5)) seek(loop.start);
   $("now").textContent = clock(t);
   if (document.activeElement !== $("seek") || !paused) $("seek").value = t;
@@ -431,6 +462,18 @@ function tick() {
       mark(((b - st.phase) % st.meter) * per + Math.min(per - 1, Math.floor(part * per)));
     }
   }
+}
+
+/** With no real timing, just move the page along evenly until the end of the video, or at an easy pace. */
+let glided = { t: 0, rest: 0 };
+function glide(t, paused) {
+  const gone = t - glided.t, whole = player?.length || chart.duration;
+  glided.t = t;
+  if (paused || gone <= 0 || gone > 1 || Date.now() - scrolledAt < 4000 || $("view-chords").hidden) return;
+  glided.rest += (gone * $("sheet").offsetHeight) / whole;
+  const step = Math.floor(glided.rest); // browsers only scroll by whole pixels
+  glided.rest -= step;
+  if (step) window.scrollBy({ top: step, behavior: "instant" });
 }
 
 let running = false;

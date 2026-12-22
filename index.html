@@ -17,21 +17,21 @@
 <main id="home">
   <nav><a href="#about">How it works</a></nav>
   <h1>Songsheet</h1>
-  <p class="lede">Add a song to get its chords over the lyrics, and how to strum it.</p>
+  <p class="lede">Paste a link, type a song, or add a recording to get its chords.</p>
   <form id="add" class="stack" novalidate>
-    <label id="drop"><b>Choose an audio file</b><span>MP3, M4A or WAV. It stays on your device.</span><span id="file-name"></span><input id="file" type="file" accept="audio/*,video/mp4"></label>
-    <label class="entry"><span>YouTube link <em>(optional, plays the video beside the chords)</em></span><input id="link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…"></label>
+    <label class="entry"><span>YouTube link</span><input id="link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…"></label>
     <p id="link-help" class="help" aria-live="polite"></p>
-    <div id="more" hidden>
-      <div class="pair">
-        <label class="entry"><span>Title</span><input id="song-title" type="text" maxlength="200" autocomplete="off"></label>
-        <label class="entry"><span>Artist</span><input id="song-artist" type="text" maxlength="200" autocomplete="off"></label>
-      </div>
-      <label class="entry"><span>Lyrics <em>(optional)</em></span><textarea id="lyrics" rows="4" dir="auto" placeholder="Paste them for exact words. Leave this empty and the app writes down what it hears."></textarea></label>
-      <label class="entry"><span>Sung in</span><select id="language">
+    <div class="pair">
+      <label class="entry"><span><em>or</em> Song title</span><input id="song-title" type="text" maxlength="200" autocomplete="off"></label>
+      <label class="entry"><span>Artist</span><input id="song-artist" type="text" maxlength="200" autocomplete="off"></label>
+    </div>
+    <fieldset id="hits" hidden><legend>In the chord database</legend><div id="found"></div></fieldset>
+    <p id="match-help" class="help" aria-live="polite"></p>
+    <label id="drop"><b>Add an audio file</b><span id="file-name">Lets AI hear the chords, words, timing and strumming. It stays on your device.</span><input id="file" type="file" accept="audio/*,video/mp4"></label>
+    <label id="sung" class="entry" hidden><span>Sung in</span><select id="language">
         <option value="en">English</option><option value="ar">Arabic</option><option value="nl">Dutch</option><option value="fr">French</option><option value="de">German</option><option value="el">Greek</option><option value="he">Hebrew</option><option value="hi">Hindi</option><option value="id">Indonesian</option><option value="it">Italian</option><option value="ko">Korean</option><option value="pl">Polish</option><option value="pt">Portuguese</option><option value="ru">Russian</option><option value="es">Spanish</option><option value="sv">Swedish</option><option value="tr">Turkish</option><option value="uk">Ukrainian</option><option value="">Nothing, it's instrumental</option>
       </select></label>
-    </div>
+    <label class="entry"><span>Lyrics <em>(optional)</em></span><textarea id="lyrics" rows="3" dir="auto" placeholder="Paste them to see the chords over the words."></textarea></label>
     <button class="primary" type="submit">Get chords</button>
   </form>
   <p id="error" role="alert" hidden></p>
@@ -53,7 +53,15 @@
 <main id="about" hidden>
   <nav><a href="#">Back</a></nav>
   <h1>How it works</h1>
-  <p>Songsheet listens to your recording on your own device. Nothing is sent to a server to be analyzed, which is why it is free, and why a song takes a few minutes.</p>
+  <p>Chords come from one of two places, and every song page says which.</p>
+  <h2>The chord database</h2>
+  <p>A YouTube link or a title is looked up among about 49,000 songs. The charts are from <a href="https://arxiv.org/abs/2410.22046" target="_blank" rel="noopener">Chordonomicon</a>, a research collection of chords typed in by people.</p>
+  <ul>
+    <li><b>Nobody has verified them.</b> Some are attached to the wrong song. For about half, the key matches the one measured from the real recording, so the app marks them as likely. The rest are marked unconfirmed.</li>
+    <li><b>It has no lyrics, timing or strumming.</b> When you paste lyrics, the app matches verses and choruses to the chart's sections and spreads the chords out evenly. The exact word is a guess.</li>
+  </ul>
+  <h2>Your recording</h2>
+  <p>Your own device does the listening. Nothing is sent to a server to be analyzed, which is why it is free, and why a song takes a few minutes. If the song is also in the database, the two are compared, and the page shows how well they agree.</p>
   <h2>What is AI</h2>
   <ul>
     <li><b>Chords.</b> A neural network trained on labelled songs picks the chord at each moment. It is good with clear guitar, piano and band recordings, and weaker with dense mixes and unusual chords.</li>
@@ -68,7 +76,7 @@
   <h2>What is an estimate</h2>
   <ul><li><b>Strumming.</b> The hits are measured, then averaged into one pattern for the whole song. Whether each is a down or an up stroke is not heard. It follows the usual habit of a hand that keeps swinging: down on the beat, up in between. Drums can add hits the guitar doesn't play.</li></ul>
   <h2>YouTube</h2>
-  <p>YouTube's rules don't let apps download its videos or take their sound, so chords come from an audio file you add. With a link as well, the video plays in YouTube's own player beside the page. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to that player.</p>
+  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. The video plays in YouTube's own player beside the page. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to that player.</p>
   <h2>Your data</h2>
   <ul>
     <li>Recordings stay on your device and are never uploaded.</li>
@@ -78,7 +86,7 @@
   </ul>
   <p>Only add recordings and lyrics you have the right to use.</p>
   <h2>Built with</h2>
-  <p>lv-chordia (MIT) for chords, OpenAI Whisper (MIT) for words, ONNX Runtime (MIT) and Transformers.js (Apache 2.0) to run them in your browser.</p>
+  <p>Chordonomicon by Kantarelis and others (CC BY-NC 4.0, repacked and shortened), with song names from <a href="https://huggingface.co/datasets/Exgeds/almost-a-million-spotify-tracks" target="_blank" rel="noopener">Exgeds</a> (CC BY 4.0) and maharshipandya (BSD). lv-chordia (MIT) for chords, OpenAI Whisper (MIT) for words, ONNX Runtime (MIT) and Transformers.js (Apache 2.0) to run them in your browser.</p>
 </main>
 
 <div id="player" hidden>
@@ -103,6 +111,7 @@
   </header>
   <section id="view-chords" role="tabpanel" aria-labelledby="tab-chords">
     <div id="shapes" role="group" aria-label="Chords in this song"></div>
+    <p id="origin" class="hint"></p>
     <p id="shift-note" class="hint" hidden></p>
     <p id="note" class="hint" hidden></p>
     <div id="sheet"></div>
@@ -111,7 +120,7 @@
   <footer>
     <div id="video" hidden><div id="screen"></div></div>
     <div id="source" hidden></div>
-    <div class="track"><span id="now">0:00</span><input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Position in song"><span id="total"></span></div>
+    <div class="track" id="track"><span id="now">0:00</span><input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Position in song"><span id="total"></span></div>
     <div class="controls">
       <button id="speed" class="ctl" type="button" aria-label="Playback speed">1×</button>
       <button id="play" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path class="p" d="M8 5l11 7-11 7z"/><path class="s" d="M7 5h4v14H7zM14 5h4v14h-4z"/></svg></button>

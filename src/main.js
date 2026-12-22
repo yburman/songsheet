@@ -1,9 +1,10 @@
 // The first page: adding a song, the library, and moving between pages.
 import { analyze, Problem } from "./analysis/index.js";
-import { LONGEST_LYRICS, makeChart } from "./chart.js";
+import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart } from "./chart.js";
 import * as library from "./data/library.js";
 import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
+import { charts, search } from "./songbook/book.js";
 import { keyName } from "./theory.js";
 import { $, closeBox, el, button, sureButton } from "./ui/dom.js";
 import { closeSong, openSong } from "./ui/song.js";
@@ -19,7 +20,7 @@ async function drawLibrary() {
   $("library").hidden = !songs.length;
   $("songs").replaceChildren(...songs.map((s) => {
     const open = button("open", "", () => (location.hash = s.id));
-    open.append(el("b", "", s.title), el("span", "", [s.artist, `Key of ${keyName(s.chart.key)}`, `${Math.round(s.chart.bpm)} bpm`].filter(Boolean).join(", ")));
+    open.append(el("b", "", s.title), el("span", "", [s.artist, `Key of ${keyName(s.chart.key)}`, isTimed(s.chart) ? `${Math.round(s.chart.bpm)} bpm` : "from the chord database"].filter(Boolean).join(", ")));
     const del = sureButton("del", "Remove", "Remove for good?", async () => {
       try { await library.remove(s.id); await drawLibrary(); } catch (e) { fail(e.message); }
     });
@@ -30,7 +31,8 @@ async function drawLibrary() {
 
 /* ---------- Adding a song ---------- */
 
-const form = $("add"), picked = { file: null, auto: { title: "", artist: "" } };
+const form = $("add"), picked = { file: null, auto: { title: "", artist: "" }, found: [], replaces: null };
+const FILE_HINT = $("file-name").textContent;
 $("lyrics").maxLength = LONGEST_LYRICS;
 
 /** Fill in names we worked out, without touching anything the person typed. */
@@ -39,13 +41,47 @@ function suggest({ title, artist }) {
     const key = id.slice(5);
     if (!$(id).value || $(id).value === picked.auto[key]) { $(id).value = v; picked.auto[key] = v; }
   }
+  look();
 }
+
+/** Look the title and artist up in the chord database and offer what is there. */
+let looking = 0;
+async function look() {
+  const mine = ++looking, title = $("song-title").value, artist = $("song-artist").value;
+  Object.assign(picked, { found: [], refused: false });
+  let found = [], trouble = "";
+  if (title.trim()) {
+    $("match-help").textContent = "Looking in the chord database…";
+    try { found = await search(title, artist); } catch (e) { trouble = e.message; }
+    if (mine !== looking) return;
+  }
+  if (found[0]?.sure) found = found.filter((s) => s.sure);
+  picked.found = found;
+  $("hits").hidden = !found.length;
+  $("match-help").textContent = trouble || (title.trim() && !found.length ? "Not in the chord database. Add an audio file and AI will listen for the chords." : "");
+  const option = (value, name, about) => {
+    const input = Object.assign(el("input"), { type: "radio", name: "match", value });
+    return { input, node: el("label", "option", input, el("span", "", el("b", "", name), el("small", "", about))) };
+  };
+  const options = found.map((s, i) => option(i, `${s.title}, ${s.artist}`, !s.sure && artist.trim() ? "Not the same name or artist." : s.checked ? "Likely right: its key matches the real recording." : "Unconfirmed: the chords may belong to another song."));
+  if (found.length) {
+    options.push(option("", "None of these", "Use only my recording."));
+    // Only a match on title, artist and key is chosen without asking.
+    (options.find((_, i) => found[i]?.sure && found[i].checked) ?? options.at(-1)).input.checked = true;
+  }
+  $("found").onchange = () => { picked.refused = !chosen(); };
+  $("found").replaceChildren(...options.map((o) => o.node));
+}
+let typing = 0;
+for (const id of ["song-title", "song-artist"]) $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(() => { typing = 0; look(); }, 300); };
+const chosen = () => picked.found[document.querySelector("#found input:checked")?.value || -1] ?? null;
+
 function setFile(file) {
   if (!file) return;
   picked.file = file;
   $("file-name").textContent = file.name;
   $("drop").classList.add("full");
-  $("more").hidden = false;
+  $("sung").hidden = false;
   if (!videoId($("link").value)) suggest(names(file.name.replace(/\.[^.]+$/, "")));
   fail("");
 }
@@ -60,17 +96,41 @@ for (const e of ["dragover", "dragleave", "drop"]) {
 $("link").oninput = async () => {
   const sent = $("link").value.split("#")[1] || "";
   if (isSent(sent)) { $("link").value = ""; location.hash = sent; return; } // a sent song, pasted instead of opened
-  const id = videoId($("link").value);
+  const id = videoId($("link").value), current = () => videoId($("link").value) === id;
   $("link-help").textContent = "";
   if (!id) return;
-  $("more").hidden = false;
   try {
-    const d = await videoDetails(id);
-    if (videoId($("link").value) !== id) return;
-    suggest(d);
-    $("link-help").textContent = `${d.title}${d.artist ? ` by ${d.artist}` : ""}. The video will play beside the chords.`;
-  } catch (e) { if (videoId($("link").value) === id) $("link-help").textContent = e.message; }
+    const guesses = await videoDetails(id);
+    let best = guesses[0];
+    for (const g of guesses) {
+      const [top] = await search(g.title, g.artist).catch(() => []);
+      if (top?.sure) { best = g; break; }
+    }
+    if (current()) suggest(best);
+  } catch (e) { if (current()) $("link-help").textContent = `${e.message} You can type the title and artist instead.`; }
 };
+
+function clearForm() {
+  form.reset();
+  Object.assign(picked, { file: null, auto: { title: "", artist: "" }, found: [], replaces: null });
+  $("file-name").textContent = FILE_HINT;
+  $("link-help").textContent = "";
+  $("drop").classList.remove("full");
+  $("sung").hidden = true;
+  look();
+}
+/** Bring a song back to the form with a recording, to be listened to. */
+function addRecording(song, file) {
+  clearForm();
+  $("link").value = song.youtube ? `https://youtu.be/${song.youtube}` : "";
+  $("lyrics").value = song.chart.lyrics;
+  $("song-title").value = song.title;
+  $("song-artist").value = song.artist;
+  setFile(file);
+  look();
+  picked.replaces = song;
+  location.hash = "";
+}
 
 function busy(on) {
   $("progress").hidden = !on;
@@ -81,12 +141,28 @@ form.onsubmit = async (e) => {
   if (work) return;
   const link = $("link").value.trim(), youtube = link ? videoId(link) : null;
   if (link && !youtube) return fail("That doesn't look like a YouTube link.");
-  if (!picked.file) {
-    return fail(youtube ? "Add the song's audio file too. YouTube doesn't let apps take the sound from its videos, so the chords have to come from a file."
-      : "Choose an audio file first.");
+  clearTimeout(typing);
+  if (typing) { typing = 0; await look(); } // names typed a moment ago
+  // "None of these" is preset when we're unsure of the database's chart; then comparing it with the recording is still worthwhile.
+  const refused = picked.refused && !chosen();
+  const match = chosen(), { file, found, replaces } = picked;
+  const lyrics = $("lyrics").value, title = $("song-title").value.trim() || "Untitled", artist = $("song-artist").value.trim();
+  if (!file && !match) {
+    return fail(found.length ? "Choose one of the songs found in the chord database, or add an audio file."
+      : $("song-title").value.trim() ? "This song isn't in the chord database, so add an audio file for AI to listen to. YouTube doesn't let apps take the sound from its videos."
+        : "Paste a YouTube link, type a song title, or add an audio file.");
+  }
+  const about = { id: replaces?.id ?? crypto.randomUUID(), title, artist, youtube };
+  if (!file) {
+    fail("");
+    try {
+      const song = await library.save({ ...about, chart: bookChart(match, await charts(match), 0, lyrics) });
+      clearForm();
+      location.hash = song.id;
+    } catch (err) { fail(err.message); }
+    return;
   }
   fail("");
-  const file = picked.file, lyrics = $("lyrics").value, title = $("song-title").value.trim() || "Untitled", artist = $("song-artist").value.trim();
   const mine = (work = new AbortController());
   let awake = null;
   busy(true);
@@ -97,15 +173,17 @@ form.onsubmit = async (e) => {
       language: $("language").value || null, signal: mine.signal,
       onStep: (step, f) => { $("step").textContent = step; $("bar").value = f; },
     });
-    const song = await library.save({ id: crypto.randomUUID(), title, artist, youtube, chart: makeChart(heard, lyrics) });
+    let chart = makeChart(heard, lyrics);
+    const same = match ?? (refused ? null : found.find((s) => s.sure));
+    if (same) {
+      try { chart = checkAgainst(chart, same, (await charts(same)).map((c) => c.text)); } catch (err) { console.warn("chord database", err); }
+    }
+    if (replaces) chart.view = { ...chart.view, ...replaces.chart.view };
+    const song = await library.save({ ...about, chart });
     // The chart is what matters. If the recording doesn't fit on the device, it can be added again later.
     await library.setAudio(song.id, file).catch(() => {});
     navigator.storage?.persist?.();
-    form.reset();
-    Object.assign(picked, { file: null, auto: { title: "", artist: "" } });
-    $("file-name").textContent = $("link-help").textContent = "";
-    $("drop").classList.remove("full");
-    $("more").hidden = true;
+    clearForm();
     location.hash = song.id;
   } catch (err) {
     if (err.name !== "AbortError") {
@@ -144,7 +222,7 @@ async function route() {
   if (isSent(id)) return takeIn(id);
   if (id) $("arriving").hidden = true;
   if (id && id !== "about") {
-    try { return await openSong(id); } catch (e) { fail(e.message); return location.replace("#"); }
+    try { return await openSong(id, { addRecording }); } catch (e) { fail(e.message); return location.replace("#"); }
   }
   closeSong();
   document.title = id ? "How Songsheet works" : "Songsheet: chords for any song";

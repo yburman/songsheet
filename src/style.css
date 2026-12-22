@@ -41,6 +41,10 @@ nav a:hover, nav button:hover { color: var(--text); }
 dialog a, #about a { color: var(--chord); font-weight: 600; }
 #about h1 { font-size: 2rem; margin: 1rem 0; } #about h2 { font-size: 1.125rem; margin: 1.75rem 0 .35rem; } #about p, #about li { color: #c9d2db; margin-bottom: .5rem; } #about ul { padding-left: 1.2rem; }
 #error { color: var(--bad); margin-top: 1rem; }
+#hits { border: 0; padding: 0; min-width: 0; } #hits legend { font-weight: 600; padding: 0; margin-bottom: .35rem; }
+.option { display: flex; gap: .7rem; align-items: flex-start; padding: .65rem .9rem; border: 1px solid var(--line); cursor: pointer; } .option + .option { border-top: 0; }
+.option:first-child { border-radius: 12px 12px 0 0; } .option:last-child { border-radius: 0 0 12px 12px; } .option:has(:checked) { background: var(--panel); }
+.option input { accent-color: var(--chord); width: 1.15rem; height: 1.15rem; margin-top: .2rem; flex: none; } .option b, .option small { display: block; } .option b { font-weight: 600; overflow-wrap: anywhere; } .option small { color: var(--soft); font-size: .875rem; }
 #progress { margin-top: 2rem; }
 progress { display: block; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--raise); accent-color: var(--chord); appearance: none; }
 progress::-webkit-progress-bar { background: var(--raise); } progress::-webkit-progress-value { background: var(--chord); transition: width .5s; } progress::-moz-progress-bar { background: var(--chord); }
@@ -99,6 +103,9 @@ header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: .
 .tail { display: flex; gap: .9rem; margin-left: .5rem; align-self: flex-start; }
 
 #shift-note { padding-bottom: 0; }
+
+#origin b { color: var(--text); } .inline { padding: 0; color: var(--chord); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.section { color: var(--soft); font-size: .8125rem; margin-top: 1rem; }
 
 /* Strumming */
 #view-strum { padding: 1.5rem 1rem; }

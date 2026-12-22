@@ -1,7 +1,13 @@
 // A chart is what gets saved for a song: what was heard, plus the reader's own lyrics and settings.
-// { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple } }
+// { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple }, book? }
+// `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
+// `checked` tells whether the database chart's key matches the real recording's, the only sign that it belongs to the song.
+// `agree` is the share of chords that match the recording, or null when there is no recording: then no time in the chart is real.
 import { align, parseLyrics } from "./analysis/lyrics.js";
+import { findKey } from "./analysis/chords.js";
 import { buildSheet } from "./analysis/sheet.js";
+import { compare, parseChart } from "./songbook/match.js";
+import { layByHand } from "./songbook/lay.js";
 
 export const LONGEST_LYRICS = 12000;
 // The same steps a sent song is stored in (see share.js), so it is laid out identically on every device.
@@ -16,8 +22,35 @@ export function makeChart(heard, lyrics = "") {
   };
 }
 
-/** Rows to show, and how well the words are timed: "words", "lines", "rough" or "none". */
+/** Whether the times in a chart come from a recording. */
+export const isTimed = (chart) => chart.book?.agree !== null || !chart.book;
+
+/** A chart straight from the database. Each chord gets an equal, made-up length, used only for ordering and scrolling. */
+export function bookChart(song, versions, pick = 0, lyrics = "") {
+  const LENGTH = 2.4, parts = parseChart(versions[pick].text);
+  const chords = parts.flatMap((p) => p.chords).map((c, i) => ({ ...c, start: round(i * LENGTH), end: round((i + 1) * LENGTH) }));
+  return {
+    duration: round(chords.length * LENGTH), bpm: 100, beats: [], chords, key: findKey(chords), strum: null, heard: [], wordsFailed: false,
+    lyrics: lyrics.slice(0, LONGEST_LYRICS), offset: 0, view: { capo: 0, shift: 0, simple: false },
+    book: { agree: null, checked: versions[pick].checked, title: song.title, artist: song.artist, sections: parts.map((p) => ({ name: p.name, count: p.chords.length })), others: { versions, pick } },
+  };
+}
+
+/**
+ * Check a chart heard by AI against the database's charts for the song.
+ * Where both have the same chord in the same place, the database's fuller name (Em7 for Em) is used. Timing stays as heard.
+ */
+export function checkAgainst(chart, song, texts) {
+  const found = texts.map((t) => compare(parseChart(t).flatMap((p) => p.chords), chart.chords)).filter((c) => c.fits).sort((a, b) => b.score - a.score)[0];
+  if (!found) return { ...chart, book: { agree: 0, title: song.title, artist: song.artist, sections: [] } };
+  const named = new Map(found.pairs().map(([written, heard]) => [heard, written])), up = (pc) => (pc + found.shift) % 12;
+  const chords = chart.chords.map((c) => { const w = named.get(c); return w && w.q !== "5" ? { ...c, q: w.q, bass: up(w.bass) } : c; });
+  return { ...chart, chords, book: { agree: Math.round(found.agree * 100) / 100, title: song.title, artist: song.artist, sections: [] } };
+}
+
+/** Rows to show, and how well the words are timed: "words", "lines", "rough" or "none"; "hand" when nothing is timed. */
 export function layOut(chart) {
+  if (!isTimed(chart)) return { rows: layByHand(chart), timing: "hand" };
   const { lines, timing } = align(parseLyrics(chart.lyrics), chart.heard, chart.duration);
   return { rows: buildSheet(lines, chart.chords, chart.beats, chart.duration), timing: lines.length ? timing : "none" };
 }

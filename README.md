@@ -16,6 +16,11 @@ The address is `https://<your name>.github.io/<repository>/`.
 - **Send** on a song's page copies its chart to another device as a scannable code or a link. The song is packed into the part of the address after `#`, which browsers never send to the host. Recordings don't travel.
 - GitHub Pages is for sites that aren't a business, with a soft limit of 100 GB of traffic a month.
 
+## The chord database
+`public/songbook` holds charts for about 49,000 songs, from [Chordonomicon](https://arxiv.org/abs/2410.22046). It has no lyrics, timing or strumming, and many charts are attached to the wrong song. Each chart is therefore marked with whether its key matches the one measured from the real recording (about half do), and the site never calls one verified. With a recording, `src/songbook/match.js` compares the two and drops charts that don't fit. `tools/songbook.py` and `tools/build-songbook.mjs` rebuild it.
+
+The data is licensed for **non-commercial use only**. Delete `public/songbook` before using this for a business.
+
 ## Run it on a computer
 Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the checks.
 
@@ -23,6 +28,8 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 | Part | Files | Kind |
 |---|---|---|
 | Song sources (file now, licensed provider later) | `src/sources.js` | |
+| Looking songs up in the chord database | `src/songbook/book.js`, `match.js`, `public/songbook` | charts typed in by people, unverified |
+| Lyrics over a database chart | `src/songbook/lay.js` | estimate |
 | Reading audio | `src/analysis/audio.js`, `cqt.js`, `fft.js` | signal processing |
 | Chords | `src/analysis/chords.js`, `public/models` | AI (lv-chordia) |
 | Words | `src/analysis/lyrics.worker.js` | AI (Whisper) |
@@ -37,4 +44,6 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 To swap a model or move a step to a server, change its function in `src/analysis/index.js`.
 
 ## Credits
+Chords from Chordonomicon by Kantarelis, Thomas, Lyberatos, Dervakos and Stamou ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)), cut down and repacked. Song names from [Exgeds](https://huggingface.co/datasets/Exgeds/almost-a-million-spotify-tracks) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and maharshipandya's Spotify tracks dataset (BSD).
+
 Chord model from [lv-chordia](https://pypi.org/project/lv-chordia/) (MIT), converted to ONNX. [Whisper](https://huggingface.co/onnx-community/whisper-base_timestamped) by OpenAI. [ONNX Runtime](https://onnxruntime.ai) (MIT). [Transformers.js](https://github.com/huggingface/transformers.js) (Apache 2.0). [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT).

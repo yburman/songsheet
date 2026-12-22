@@ -17,7 +17,7 @@ test("every fingering contains only chord notes, the root or bass is lowest, and
         const got = pcs(v), where = `${name} ${v}`;
         for (const p of got) assert.ok(tones.has(p) || p === bass, `${where}: wrong note ${p}`);
         const third = INTERVALS[q].find((i) => i >= 2 && i <= 5 && !(q === "11" && i !== 4) && !(["9", "13", "maj9", "m9"].includes(q) && i === 2));
-        assert.ok(got.includes(mod(root + third)), `${where}: no third`);
+        if (q !== "5") assert.ok(got.includes(mod(root + third)), `${where}: no third`);
         assert.ok(got.includes(root), `${where}: no root`);
         assert.ok(fingers(v) <= 4, `${where}: ${fingers(v)} fingers`);
         const fretted = v.filter((f) => f > 0);

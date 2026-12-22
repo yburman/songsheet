@@ -40,7 +40,7 @@ export async function youtubePlayer(id, holder, { onChange, onError }) {
   });
   return {
     play: () => player.playVideo(), pause: () => player.pauseVideo(),
-    get time() { return player.getCurrentTime() || 0; }, get paused() { return ![1, 3].includes(player.getPlayerState()); },
+    get time() { return player.getCurrentTime() || 0; }, get length() { return player.getDuration() || 0; }, get paused() { return ![1, 3].includes(player.getPlayerState()); },
     seek: (t) => player.seekTo(t, true), rate: (r) => player.setPlaybackRate(r),
     close: () => { player.destroy(); holder.replaceChildren(); },
   };

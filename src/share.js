@@ -1,9 +1,10 @@
 // Packs a song into a link, so it can move between devices with no server in between.
 // Everything after the # in an address stays in the browser: the site's host never receives it.
 // Recordings are far too big for this, so only the chart travels.
-import { INTERVALS } from "./theory.js";
 
-const VERSION = 1, LARGEST = 300_000, QUALITIES = Object.keys(INTERVALS);
+const VERSION = 1, LARGEST = 300_000;
+// Sent songs refer to chord kinds by their place in this list, so only ever add to its end.
+export const QUALITIES = ["7", "9", "11", "13", "", "m", "maj7", "m7", "dim", "aug", "sus2", "sus4", "7sus4", "maj9", "m9", "dim7", "m7b5", "add9", "5", "6", "m6", "add11", "m11", "madd9", "mmaj7"];
 const COUNTS = { 2: ["", "&"], 4: ["", "e", "&", "a"] };
 const PER_CODE = 1100; // bytes in one scannable code; more makes the squares too fine for a phone
 export class BadLink extends Error {}
@@ -76,6 +77,12 @@ export function toBytes(song) {
   }
   last = 0;
   for (const h of c.heard) { const t = Math.round(h.t * 50); w.signed(t - last); w.int((h.e - h.t) * 20); last = t; }
+  if (c.book) {
+    w.int(c.book.agree === null ? (c.book.checked ? 102 : 0) : 1 + c.book.agree * 100);
+    w.text(c.book.title); w.text(c.book.artist);
+    w.int(c.book.sections.length);
+    for (const s of c.book.sections) { w.text(s.name); w.int(s.count); }
+  }
   return Uint8Array.from(w.bytes);
 }
 
@@ -114,9 +121,14 @@ export function fromBytes(bytes) {
   }
   last = 0;
   const heard = (words ? words.split(" ") : []).map((w) => { last += r.signed(); const t = last / 50; return { w, t, e: Math.round((t + r.int() / 20) * 100) / 100 }; });
+  let book = null;
+  if (r.at < bytes.length) {
+    const n = r.int(102);
+    book = { ...(n % 102 ? { agree: (n - 1) / 100 } : { agree: null, checked: n === 102 }), title: r.text(200), artist: r.text(200), sections: r.list(200, () => ({ name: r.text(40), count: r.int(5000) })) };
+  }
   return {
     id, title, artist, youtube: /^[\w-]{11}$/.test(youtube) ? youtube : null,
-    chart: { duration, bpm, beats: beats.map((b) => b / 100), chords, key: { tonic: k >> 1, minor: k % 2 === 1 }, strum, heard, wordsFailed, lyrics, offset, view },
+    chart: { duration, bpm, beats: beats.map((b) => b / 100), chords, key: { tonic: k >> 1, minor: k % 2 === 1 }, strum, heard, wordsFailed, lyrics, offset, view, ...(book && { book }) },
   };
 }
 
