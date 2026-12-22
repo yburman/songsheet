@@ -2,28 +2,35 @@
 import { analyze, Problem } from "./analysis/index.js";
 import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, tabChart } from "./chart.js";
 import * as library from "./data/library.js";
+import { removed } from "./data/online.js";
 import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
 import { charts, search } from "./songbook/book.js";
 import { clean, hasTab, LONGEST_TAB } from "./tab/text.js";
 import { keyName } from "./theory.js";
 import { $, closeBox, el, button, sureButton } from "./ui/dom.js";
+import { canListen, listen, shareTab } from "./ui/listen.js";
+import { accept, startOnline } from "./ui/online.js";
 import { closeSong, openSong } from "./ui/song.js";
 import "./style.css";
 
 let work = null;
-const fail = (message) => { $("error").textContent = message; $("error").hidden = !message; };
+/** Remove a song here, and online when there is an online library. */
+async function forget(id) { await library.remove(id); removed(id); library.changes.dispatchEvent(new Event("change")); }
+const say = (message) => { $("error").textContent = message; $("error").hidden = !message; };
+
+const fail = say;
 
 /* ---------- Library ---------- */
 
 async function drawLibrary() {
   const songs = await library.list();
-  $("library").hidden = !songs.length;
+  $("none").hidden = !!songs.length;
   $("songs").replaceChildren(...songs.map((s) => {
     const open = button("open", "", () => (location.hash = s.id));
     open.append(el("b", "", s.title), el("span", "", [s.artist, ...(hasChords(s.chart) ? [`Key of ${keyName(s.chart.key)}`, isTimed(s.chart) ? `${Math.round(s.chart.bpm)} bpm` : "from the chord database", s.chart.tab && "with guitar tab"] : ["Guitar tab"])].filter(Boolean).join(", ")));
     const del = sureButton("del", "Remove", "Remove for good?", async () => {
-      try { await library.remove(s.id); await drawLibrary(); } catch (e) { fail(e.message); }
+      try { await forget(s.id); await drawLibrary(); } catch (e) { fail(e.message); }
     });
     del.setAttribute("aria-label", `Remove ${s.title}`);
     return el("li", "", open, del);
@@ -60,7 +67,7 @@ async function look() {
   if (found[0]?.sure) found = found.filter((s) => s.sure);
   picked.found = found;
   $("hits").hidden = !found.length;
-  $("match-help").textContent = trouble || (title.trim() && !found.length ? "Not in the chord database. Add an audio file and AI will listen for the chords." : "");
+  $("match-help").textContent = trouble || (title.trim() && !found.length ? `Not in the chord database. ${canListen() && videoId($("link").value) ? "Press Listen to this video, or add an audio file." : "Add an audio file and AI will listen for the chords."}` : "");
   const option = (value, name, about) => {
     const input = Object.assign(el("input"), { type: "radio", name: "match", value });
     return { input, node: el("label", "option", input, el("span", "", el("b", "", name), el("small", "", about))) };
@@ -100,6 +107,7 @@ $("link").oninput = async () => {
   if (isSent(sent)) { $("link").value = ""; location.hash = sent; return; } // a sent song, pasted instead of opened
   const id = videoId($("link").value), current = () => videoId($("link").value) === id;
   $("link-help").textContent = "";
+  offerListening(id);
   if (!id) return;
   try {
     const guesses = await videoDetails(id);
@@ -112,12 +120,23 @@ $("link").oninput = async () => {
   } catch (e) { if (current()) $("link-help").textContent = `${e.message} You can type the title and artist instead.`; }
 };
 
+function offerListening(id) {
+  const can = !!id && canListen();
+  $("listen").hidden = !id;
+  $("listen-now").hidden = !can;
+  $("listen-help").textContent = can ? "Plays the video here from start to finish and works out the chords, timing and strumming. Choose Share when your browser asks. The sound is not kept."
+    : "To have AI listen to a video, open this page in Chrome or Edge on a computer.";
+  $("sung").hidden = !can && !picked.file;
+}
+$("listen-now").onclick = () => { fail(""); picked.shared = shareTab(); picked.shared.catch(() => {}); form.requestSubmit(); };
+
 function clearForm() {
   form.reset();
   Object.assign(picked, { file: null, auto: { title: "", artist: "" }, found: [], replaces: null });
   $("file-name").textContent = FILE_HINT;
   $("link-help").textContent = "";
   $("drop").classList.remove("full");
+  offerListening(null);
   $("sung").hidden = true;
   $("own-tab").open = false;
   look();
@@ -143,24 +162,26 @@ function busy(on) {
 form.onsubmit = async (e) => {
   e.preventDefault();
   if (work) return;
+  const { shared } = picked, fail = (m) => { if (m) shared?.then((s) => s.getTracks().forEach((t) => t.stop()), () => {}); say(m); };
+  picked.shared = null;
   const link = $("link").value.trim(), youtube = link ? videoId(link) : null;
   if (link && !youtube) return fail("That doesn't look like a YouTube link.");
   clearTimeout(typing);
   if (typing) { typing = 0; await look(); } // names typed a moment ago
   // "None of these" is preset when we're unsure of the database's chart; then comparing it with the recording is still worthwhile.
   const refused = picked.refused && !chosen();
-  const match = chosen(), { file, found, replaces } = picked;
+  const match = chosen(), { file: added, found, replaces } = picked;
   const lyrics = $("lyrics").value, title = $("song-title").value.trim() || "Untitled", artist = $("song-artist").value.trim();
   const text = clean($("tab-text").value);
   if (text && !hasTab(text)) return fail("No tab found in the text you pasted. A tab has six lines of dashes and fret numbers, one for each string.");
   const tab = text ? { source: "pasted", text } : replaces?.chart.tab?.source === "ai" ? replaces.chart.tab : null;
-  if (!file && !match && !tab) {
+  if (!added && !shared && !match && !tab) {
     return fail(found.length ? "Choose one of the songs found in the chord database, or add an audio file."
-      : $("song-title").value.trim() ? "This song isn't in the chord database, so add an audio file for AI to listen to. YouTube doesn't let apps take the sound from its videos."
+      : $("song-title").value.trim() ? "This song isn't in the chord database, so add an audio file for AI to listen to, or listen to its video in Chrome or Edge on a computer."
         : "Paste a YouTube link, type a song title, or add an audio file.");
   }
   const about = { id: replaces?.id ?? crypto.randomUUID(), title, artist, youtube };
-  if (!file) {
+  if (!added && !shared) {
     fail("");
     try {
       const song = await library.save({ ...about, chart: match ? { ...bookChart(match, await charts(match), 0, lyrics), ...(tab && { tab }) } : tabChart(tab) });
@@ -175,6 +196,15 @@ form.onsubmit = async (e) => {
   busy(true);
   $("doing").textContent = title;
   try {
+    let file = added, offset = 0;
+    if (shared) {
+      $("watch").hidden = $("enough").hidden = false;
+      const stream = await shared;
+      ({ blob: file, offset } = await listen(stream, youtube, $("watch-screen"), {
+        signal: mine.signal, onStep: (step, f) => { $("step").textContent = step; $("bar").value = f; }, ready: (finish) => { $("enough").onclick = finish; },
+      }));
+      $("watch").hidden = $("enough").hidden = true;
+    }
     awake = await navigator.wakeLock?.request("screen").catch(() => null);
     const heard = await analyze(await sources.file.getAudio(file), {
       language: $("language").value || null, signal: mine.signal,
@@ -185,11 +215,12 @@ form.onsubmit = async (e) => {
     if (same) {
       try { chart = checkAgainst(chart, same, (await charts(same)).map((c) => c.text)); } catch (err) { console.warn("chord database", err); }
     }
+    if (shared) chart.offset = offset;
     if (tab) chart.tab = tab;
     if (replaces) chart.view = { ...chart.view, ...replaces.chart.view };
     const song = await library.save({ ...about, chart });
     // The chart is what matters. If the recording doesn't fit on the device, it can be added again later.
-    await library.setAudio(song.id, file).catch(() => {});
+    if (!shared) await library.setAudio(song.id, file).catch(() => {});
     navigator.storage?.persist?.();
     clearForm();
     location.hash = song.id;
@@ -201,6 +232,7 @@ form.onsubmit = async (e) => {
   } finally {
     awake?.release();
     work = null;
+    $("watch").hidden = $("enough").hidden = true;
     busy(false);
   }
 };
@@ -228,9 +260,14 @@ async function route() {
   const id = location.hash.slice(1);
   closeBox();
   if (isSent(id)) return takeIn(id);
+  if (id.startsWith("library=")) {
+    history.replaceState(null, "", "#"); // the key shouldn't linger in the address
+    await route();
+    return accept(id);
+  }
   if (id) $("arriving").hidden = true;
   if (id && id !== "about") {
-    try { return await openSong(id, { addRecording }); } catch (e) { fail(e.message); return location.replace("#"); }
+    try { return await openSong(id, { addRecording, forget }); } catch (e) { fail(e.message); return location.replace("#"); }
   }
   closeSong();
   document.title = id ? "How Songsheet works" : "Songsheet: chords for any song";
@@ -241,3 +278,4 @@ async function route() {
 }
 addEventListener("hashchange", () => { if (location.hash.length > 1 && !isSent(location.hash.slice(1))) fail(""); route(); });
 route();
+startOnline(library.changes, async () => { if (!$("home").hidden) await drawLibrary(); });

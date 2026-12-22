@@ -50,7 +50,10 @@ progress { display: block; width: 100%; height: 8px; border: 0; border-radius: 4
 progress::-webkit-progress-bar { background: var(--raise); } progress::-webkit-progress-value { background: var(--chord); transition: width .5s; } progress::-moz-progress-bar { background: var(--chord); }
 #doing { font-weight: 600; font-size: 1.125rem; margin-bottom: .75rem; } #progress .plain { padding: 0; margin-top: .5rem; }
 #step { color: var(--soft); margin-top: .6rem; }
-#library { margin-top: 3rem; }
+#library { margin-top: 3rem; } .bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; } #online { color: var(--chord); } #none { color: var(--soft); }
+.second { width: 100%; min-height: 3.25rem; border-radius: 12px; border: 2px solid var(--chord); color: var(--chord); font-weight: 700; margin-bottom: .6rem; } #listen .help { margin-top: 0; }
+#watch-screen { width: min(100%, 480px); aspect-ratio: 16 / 9; margin: 0 0 1rem; background: #000; } #watch-screen > * { display: block; width: 100%; height: 100%; border: 0; } #enough { margin: 1rem 0 0; }
+.steps { padding-left: 1.2rem; display: grid; gap: .75rem; margin: 1rem 0; } .steps li { color: var(--soft); } .steps b { color: var(--text); }
 #library h2 { font-size: 1.125rem; } #where { color: var(--soft); font-size: .9375rem; margin-bottom: .75rem; }
 #songs { list-style: none; padding: 0; }
 #songs li { display: flex; align-items: center; border-top: 1px solid var(--line); }

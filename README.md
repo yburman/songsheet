@@ -13,6 +13,8 @@ The address is `https://<your name>.github.io/<repository>/`.
 
 ## Good to know
 - Songs are saved in each visitor's own browser, and clearing browser data removes them.
+- **Keep my songs online** saves them to a private `songsheet-songs` repository on the visitor's own GitHub account, with a key they make for it (`src/data/online.js`). The browser talks to GitHub directly. Each connected device holds the key.
+- **Listen to this video** records the tab's sound while the video plays, with the browser's permission, and discards it after the analysis (`src/ui/listen.js`). It needs Chrome or Edge on a computer.
 - **Send** on a song's page copies its chart to another device as a scannable code or a link. The song is packed into the part of the address after `#`, which browsers never send to the host. Recordings don't travel.
 - GitHub Pages is for sites that aren't a business, with a soft limit of 100 GB of traffic a month.
 

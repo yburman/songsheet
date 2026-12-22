@@ -18,13 +18,20 @@ async function run(store, mode, use) {
   });
 }
 
+/** Fires "change" when a person's action changed the songs. */
+export const changes = new EventTarget();
+const tell = () => changes.dispatchEvent(new Event("change"));
+
 export const list = async () => (await run("songs", "readonly", (s) => s.getAll())).sort((a, b) => b.updated - a.updated);
 export const get = (id) => run("songs", "readonly", (s) => s.get(id));
 export const getAudio = (id) => run("audio", "readonly", (s) => s.get(id));
 export const setAudio = (id, blob) => run("audio", "readwrite", (s) => s.put(blob, id));
+/** Store a song exactly as it is, such as one from the online library. */
+export const put = (song) => run("songs", "readwrite", (s) => s.put(song));
 export async function save(song) {
   const next = { ...song, updated: Date.now() };
-  await run("songs", "readwrite", (s) => s.put(next));
+  await put(next);
+  tell();
   return next;
 }
 export async function remove(id) {

@@ -10,20 +10,21 @@ import { sendBox } from "./send.js";
 import { pluckChord } from "./sound.js";
 import { drawTab, tabBox } from "./tab.js";
 
-let song = null, chart = null, sheet = [], view = null, useRecording = null;
+let song = null, chart = null, sheet = [], view = null, useRecording = null, removeSong = null;
 let shown = [];       // the shape for each chord, or null where simplifying made it a repeat
 let marks = [];       // elements for each chord
 let rows = [], loop = null, scrolledAt = 0;
 let live = { chord: -1, row: -1, slot: -1 };
 let player = null, audio = null, mode = "silent", speed = 1, opened = 0, wasPlaying = false;
 
-export async function openSong(id, { addRecording }) {
+export async function openSong(id, { addRecording, forget }) {
   const found = await library.get(id);
   if (!found) throw new Error("That song isn't on this device.");
   closeSong();
   const mine = ++opened;
   song = found;
   useRecording = addRecording;
+  removeSong = forget;
   chart = song.chart;
   view = { capo: 0, shift: 0, simple: false, ...chart.view };
   loop = null;
@@ -282,7 +283,7 @@ function editBox() {
   };
   const remove = sureButton("plain danger", "Remove this song", "Press again to remove it", async () => {
     clearTimeout(saving); saving = 0;
-    await library.remove(song.id);
+    await removeSong(song.id);
     location.hash = "";
   });
   openBox(el("h2", "", "Edit song"), f, remove, button("done", "Cancel", closeBox));

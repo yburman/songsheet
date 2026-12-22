@@ -3,10 +3,11 @@ import qrcode from "qrcode-generator";
 import { toCodes, toLink } from "../share.js";
 import { button, done, el, openBox, svg } from "./dom.js";
 
+export const code = (address) => picture({ address });
 function picture({ address, digits }) {
   const q = qrcode(0, "L");
   q.addData(address, "Byte");
-  q.addData(digits, "Numeric");
+  if (digits) q.addData(digits, "Numeric");
   q.make();
   const n = q.getModuleCount();
   let d = "";

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com https://api.github.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#15191e">
@@ -27,6 +27,7 @@
     </div>
     <fieldset id="hits" hidden><legend>In the chord database</legend><div id="found"></div></fieldset>
     <p id="match-help" class="help" aria-live="polite"></p>
+    <div id="listen" hidden><button id="listen-now" class="second" type="button">Listen to this video</button><p id="listen-help" class="help"></p></div>
     <label id="drop"><b>Add an audio file</b><span id="file-name">Lets AI hear the chords, words, timing and strumming. It stays on your device.</span><input id="file" type="file" accept="audio/*,video/mp4"></label>
     <label id="sung" class="entry" hidden><span>Sung in</span><select id="language">
         <option value="en">English</option><option value="ar">Arabic</option><option value="nl">Dutch</option><option value="fr">French</option><option value="de">German</option><option value="el">Greek</option><option value="he">Hebrew</option><option value="hi">Hindi</option><option value="id">Indonesian</option><option value="it">Italian</option><option value="ko">Korean</option><option value="pl">Polish</option><option value="pt">Portuguese</option><option value="ru">Russian</option><option value="es">Spanish</option><option value="sv">Swedish</option><option value="tr">Turkish</option><option value="uk">Ukrainian</option><option value="">Nothing, it's instrumental</option>
@@ -39,14 +40,17 @@
   <p id="arriving" role="status" hidden></p>
   <section id="progress" hidden>
     <p id="doing"></p>
+    <div id="watch" hidden><div id="watch-screen"></div></div>
     <progress id="bar" max="1" value="0" aria-label="Progress"></progress>
     <p id="step" aria-live="polite"></p>
     <p class="hint" style="padding:0">Keep this page open. Your device does the listening, so a song takes a few minutes.</p>
+    <button id="enough" class="second" type="button" hidden>Stop here and use what was heard</button>
     <button id="cancel" class="plain" type="button">Cancel</button>
   </section>
-  <section id="library" hidden>
-    <h2>Your songs</h2>
-    <p id="where">Saved in this browser</p>
+  <section id="library">
+    <div class="bar"><h2>Your songs</h2><button id="online" class="plain" type="button"></button></div>
+    <p id="where" role="status"></p>
+    <p id="none" hidden>Songs you add will show up here.</p>
     <ul id="songs"></ul>
   </section>
 </main>
@@ -83,13 +87,13 @@
   <h2>What is an estimate</h2>
   <ul><li><b>Strumming.</b> The hits are measured, then averaged into one pattern for the whole song. Whether each is a down or an up stroke is not heard. It follows the usual habit of a hand that keeps swinging: down on the beat, up in between. Drums can add hits the guitar doesn't play.</li></ul>
   <h2>YouTube</h2>
-  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. The video plays in YouTube's own player beside the page. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to that player.</p>
+  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. The video plays in YouTube's own player beside the page. <b>Listen to this video</b> hears the sound your tab is playing, with your permission each time, and discards it once the chords are worked out. YouTube's terms limit copying, so use it only for your own practice. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to that player.</p>
   <h2>Your data</h2>
   <ul>
     <li>Recordings stay on your device and are never uploaded.</li>
-    <li>Songs are kept in this browser only. Clearing its data removes them.</li>
+    <li>Songs are kept in this browser, and clearing its data removes them. With <b>Keep my songs online</b>, they are also saved in a private repository on your own GitHub account, and every device you connect shows them. The key is stored in the browser of each connected device and only opens that repository. Recordings stay where you added them.</li>
     <li><b>Send</b> on a song's page copies its chart to another device. The song is packed into the code or link itself, so whoever has the link has the chart.</li>
-    <li>There are no accounts, ads or tracking. GitHub hosts the site and sees visits to it, as any host does. The speech and tab models are downloaded from Hugging Face the first time you use them.</li>
+    <li>The app has no accounts, ads or tracking of its own. GitHub hosts the site and sees visits to it, as any host does. The speech and tab models are downloaded from Hugging Face the first time you use them.</li>
   </ul>
   <p>Only add recordings and lyrics you have the right to use.</p>
   <h2>Built with</h2>
