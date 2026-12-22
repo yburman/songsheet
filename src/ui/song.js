@@ -94,7 +94,7 @@ function relay() {
 function drawOrigin() {
   const { book } = chart, timed = isTimed(chart), kids = [];
   if (!timed) {
-    kids.push(el("b", "", "From the chord database, not verified."), ` Written by people for “${book.title}” by ${book.artist}. ${book.checked ? "Its key matches the real recording, so it is probably the right song, but single chords can be wrong." : "Its key doesn't match the real recording, so it may be transposed, or belong to another song."}`);
+    kids.push(el("b", "", "From the chord database, not verified."), ` Written by people for “${book.title}” by ${book.artist}. ${book.checked ? "Its key matches the real recording, so it is probably the right song, but single chords can be wrong." : "Its key doesn't match the real recording, so it may be written for a capo, or belong to another song."}`);
     const n = book.others?.versions.length ?? 1;
     if (n > 1) {
       kids.push(" ", button("inline", `Version ${book.others.pick + 1} of ${n}: show next`, () => {
