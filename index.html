@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#15191e">
+<meta name="description" content="Add a song and get its chords over the lyrics, with fingerings, a strumming pattern, capo and key changes. Free, and your recordings stay on your device.">
+<title>Songsheet: chords for any song</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.json">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Songsheet">
+</head>
+<body>
+<main id="home">
+  <nav><a href="#about">How it works</a><button id="account" type="button" hidden>Sign in</button></nav>
+  <h1>Songsheet</h1>
+  <p class="lede">Add a song to get its chords over the lyrics, and how to strum it.</p>
+  <form id="add" class="stack" novalidate>
+    <label id="drop"><b>Choose an audio file</b><span>MP3, M4A or WAV. It stays on your device.</span><span id="file-name"></span><input id="file" type="file" accept="audio/*,video/mp4"></label>
+    <label class="entry"><span>YouTube link <em>(optional, plays the video beside the chords)</em></span><input id="link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…"></label>
+    <p id="link-help" class="help" aria-live="polite"></p>
+    <div id="more" hidden>
+      <div class="pair">
+        <label class="entry"><span>Title</span><input id="song-title" type="text" maxlength="200" autocomplete="off"></label>
+        <label class="entry"><span>Artist</span><input id="song-artist" type="text" maxlength="200" autocomplete="off"></label>
+      </div>
+      <label class="entry"><span>Lyrics <em>(optional)</em></span><textarea id="lyrics" rows="4" dir="auto" placeholder="Paste them for exact words. Leave this empty and the app writes down what it hears."></textarea></label>
+      <label class="entry"><span>Sung in</span><select id="language">
+        <option value="en">English</option><option value="ar">Arabic</option><option value="nl">Dutch</option><option value="fr">French</option><option value="de">German</option><option value="el">Greek</option><option value="he">Hebrew</option><option value="hi">Hindi</option><option value="id">Indonesian</option><option value="it">Italian</option><option value="ko">Korean</option><option value="pl">Polish</option><option value="pt">Portuguese</option><option value="ru">Russian</option><option value="es">Spanish</option><option value="sv">Swedish</option><option value="tr">Turkish</option><option value="uk">Ukrainian</option><option value="">Nothing, it's instrumental</option>
+      </select></label>
+    </div>
+    <button class="primary" type="submit">Get chords</button>
+  </form>
+  <p id="error" role="alert" hidden></p>
+  <section id="progress" hidden>
+    <p id="doing"></p>
+    <progress id="bar" max="1" value="0" aria-label="Progress"></progress>
+    <p id="step" aria-live="polite"></p>
+    <p class="hint" style="padding:0">Keep this page open. Your device does the listening, so a song takes a few minutes.</p>
+    <button id="cancel" class="plain" type="button">Cancel</button>
+  </section>
+  <section id="library" hidden>
+    <h2>Your songs</h2>
+    <p id="where" aria-live="polite"></p>
+    <ul id="songs"></ul>
+  </section>
+</main>
+
+<main id="about" hidden>
+  <nav><a href="#">Back</a></nav>
+  <h1>How it works</h1>
+  <p>Songsheet listens to your recording on your own device. Nothing is sent to a server to be analyzed, which is why it is free, and why a song takes a few minutes.</p>
+  <h2>What is AI</h2>
+  <ul>
+    <li><b>Chords.</b> A neural network trained on labelled songs picks the chord at each moment. It is good with clear guitar, piano and band recordings, and weaker with dense mixes and unusual chords.</li>
+    <li><b>Words.</b> A small speech recognition model writes down the singing and notes when each word falls. It mishears some words, so pasting the lyrics gives a better page.</li>
+  </ul>
+  <h2>What is ordinary signal processing</h2>
+  <ul>
+    <li><b>Tempo and beats</b> come from measuring when the sound gets suddenly louder and finding a steady spacing. It can land on half or double the real tempo.</li>
+    <li><b>Pasted lyrics</b> are placed by matching them to the words that were heard.</li>
+    <li><b>Simplified chords, capo and key changes</b> are plain music theory, with no guessing.</li>
+  </ul>
+  <h2>What is an estimate</h2>
+  <ul><li><b>Strumming.</b> The hits are measured, then averaged into one pattern for the whole song. Whether each is a down or an up stroke is not heard. It follows the usual habit of a hand that keeps swinging: down on the beat, up in between. Drums can add hits the guitar doesn't play.</li></ul>
+  <h2>YouTube</h2>
+  <p>YouTube's rules don't let apps download its videos or take their sound, so chords come from an audio file you add. With a link as well, the video plays in YouTube's own player beside the page. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to that player.</p>
+  <h2>Your data</h2>
+  <ul>
+    <li>Recordings stay on your device and are never uploaded.</li>
+    <li>Without an account, songs are kept in this browser only. Clearing its data removes them.</li>
+    <li>With an account, your email and your charts, including lyrics, are saved online. Only you can open them. You can delete the account and everything in it at any time.</li>
+    <li>There are no ads and no tracking. The speech model is downloaded from Hugging Face the first time you use it.</li>
+  </ul>
+  <p>Only add recordings and lyrics you have the right to use.</p>
+  <h2>Built with</h2>
+  <p>lv-chordia (MIT) for chords, OpenAI Whisper (MIT) for words, ONNX Runtime (MIT) and Transformers.js (Apache 2.0) to run them in your browser.</p>
+</main>
+
+<div id="player" hidden>
+  <header>
+    <div class="top">
+      <button id="back" class="icon" type="button" aria-label="Back to your songs"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="title"><h1 id="title" dir="auto"></h1><p id="by" dir="auto"></p></div>
+      <button id="edit" class="plain" type="button">Edit</button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button role="tab" type="button" id="tab-chords" aria-controls="view-chords" aria-selected="true">Chords</button>
+      <button role="tab" type="button" id="tab-strum" aria-controls="view-strum" aria-selected="false">Strumming Pattern</button>
+    </div>
+    <div class="tools">
+      <button id="capo" class="pill" type="button" aria-haspopup="dialog">Capo</button>
+      <button id="key" class="pill" type="button" aria-haspopup="dialog">Key</button>
+      <div class="switch" role="group" aria-label="Chord detail">
+        <button id="full" type="button" aria-pressed="true">Original</button><button id="simple" type="button" aria-pressed="false">Simplified</button>
+      </div>
+    </div>
+  </header>
+  <section id="view-chords" role="tabpanel" aria-labelledby="tab-chords">
+    <div id="shapes" role="group" aria-label="Chords in this song"></div>
+    <p id="shift-note" class="hint" hidden></p>
+    <p id="note" class="hint" hidden></p>
+    <div id="sheet"></div>
+  </section>
+  <section id="view-strum" role="tabpanel" aria-labelledby="tab-strum" hidden></section>
+  <footer>
+    <div id="video" hidden><div id="screen"></div></div>
+    <div id="source" hidden></div>
+    <div class="track"><span id="now">0:00</span><input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Position in song"><span id="total"></span></div>
+    <div class="controls">
+      <button id="speed" class="ctl" type="button" aria-label="Playback speed">1×</button>
+      <button id="play" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path class="p" d="M8 5l11 7-11 7z"/><path class="s" d="M7 5h4v14H7zM14 5h4v14h-4z"/></svg></button>
+      <button id="loop" class="ctl" type="button">Loop</button>
+    </div>
+  </footer>
+</div>
+<dialog id="box"></dialog>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
