@@ -3,34 +3,17 @@
 import * as ort from "onnxruntime-web/wasm";
 import { cqtFeature } from "./guitab/dsp.js";
 import { extractNotes, predict } from "./guitab/notes.js";
+import { download } from "./download.js";
 import { setUp } from "./runtime.js";
 
 const MODEL = "https://huggingface.co/danmor/guitab/resolve/883d88c9f134ca8a0db3659fc26656fd027407eb/guitab_e25.onnx", SIZE = 21_085_721, WINDOW = 432;
-
-async function download(progress) {
-  const cache = await caches.open("songsheet-tab-model").catch(() => null), kept = await cache?.match(MODEL);
-  if (kept) return kept.arrayBuffer();
-  const r = await fetch(MODEL);
-  if (!r.ok) throw new Error("download");
-  const bytes = new Uint8Array(SIZE);
-  let at = 0;
-  for (const reader = r.body.getReader();;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    bytes.set(value, at);
-    progress((at += value.length) / SIZE);
-  }
-  if (at !== SIZE) throw new Error("download");
-  await cache?.put(MODEL, new Response(bytes)).catch(() => {});
-  return bytes.buffer;
-}
 
 onmessage = async ({ data: { id, input: { y, dsp } } }) => {
   const say = (step, f) => postMessage({ id, progress: { step, f } });
   try {
     setUp(ort.env.wasm);
     say("Downloading the tab model (first time only)", 0);
-    const model = await ort.InferenceSession.create(await download((f) => say("Downloading the tab model (first time only)", f)));
+    const model = await ort.InferenceSession.create(await download(MODEL, SIZE, (n) => say("Downloading the tab model (first time only)", n / SIZE)));
     say("Listening to the guitar", 0);
     const constants = await (await fetch(dsp)).json(), { data, frames } = cqtFeature(y, constants, (f) => say("Listening to the guitar", 0.3 * f));
     const heard = await predict(data, frames, constants.n_bins, async (x) => {

@@ -2,7 +2,8 @@
 import { BINS } from "./cqt.js";
 
 export const FRAME = 512 / 22050;
-const PIECE = 800, MARGIN = 60, OUT = 100;
+export const OUT = 100;
+const PIECE = 800, MARGIN = 60;
 
 // [suffix, triad, seventh, ninth, eleventh, thirteenth, bass steps above root].
 // Numbering follows the lv-chordia model's outputs.
@@ -26,22 +27,12 @@ for (const [q, triad, ...rest] of KINDS) {
 }
 
 /**
- * Run the network over the song in overlapping pieces, as it was trained.
- * `run(data, frames)` may answer several pieces at once.
+ * The network hears the song in overlapping pieces, as it was trained. Piece `k` covers frames `lo` to `hi`,
+ * and its answers are used from frame `from` on. The last piece is moved back so it is as long as the others.
  */
-export async function probabilities({ data, frames }, run, onProgress = () => {}) {
-  const out = new Float32Array(frames * OUT), pieces = [];
-  for (let a = 0, b = 0; b < frames; a = b - 2 * MARGIN) {
-    b = Math.min(frames, a + PIECE);
-    pieces.push({ lo: Math.max(0, b - PIECE), from: a ? a + MARGIN : 0, b });
-  }
-  let done = 0;
-  await Promise.all(pieces.map(async ({ lo, from, b }) => {
-    const p = await run(data.slice(lo * BINS, b * BINS), b - lo);
-    out.set(p.subarray((from - lo) * OUT, (b - lo) * OUT), from * OUT);
-    onProgress(++done / pieces.length);
-  }));
-  return out;
+export function pieceAt(k, frames = Infinity) {
+  const from = k ? k * (PIECE - 2 * MARGIN) + MARGIN : 0, hi = Math.min(frames, k * (PIECE - 2 * MARGIN) + PIECE);
+  return { lo: Math.max(0, hi - PIECE), from, hi };
 }
 
 /** Most likely chord sequence, where every change has to earn a fixed cost. */

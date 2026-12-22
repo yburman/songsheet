@@ -1,12 +1,16 @@
 // Writes notes heard by AI as a text tab, on the beats already found in the recording.
 import { chordName, speller } from "../theory.js";
 
-const NAMES = ["e", "B", "G", "D", "A", "E"], BARS = 4;
+const NAMES = ["e", "B", "G", "D", "A", "E"];
+export const BARS = 4; // in a line
 
-/** `notes` are { onset, string, fret } with string 1 the thinnest. `chart` supplies beats, meter, chords and key. */
-export function writeTab(notes, chart) {
-  const { beats } = chart, meter = chart.strum?.meter ?? 4, first = chart.strum?.phase ?? 0;
-  if (!notes.length || beats.length < 2) return "";
+/**
+ * `notes` are { onset, string, fret } with string 1 the thinnest. `chart` supplies beats, meter, chords and key.
+ * Returns { text, from }, where `from` is the beat the first line starts on. Every line is BARS bars long.
+ */
+export function writeTab(notes, chart, nameOf) {
+  const { beats } = chart, meter = chart.strum?.meter ?? chart.meter ?? 4, first = chart.strum?.phase ?? chart.phase ?? 0;
+  if (!notes.length || beats.length < 2) return { text: "", from: 0 };
   const step = (beats.at(-1) - beats[0]) / (beats.length - 1);
   const place = (t) => {
     if (t <= beats[0]) return (t - beats[0]) / step;
@@ -20,7 +24,7 @@ export function writeTab(notes, chart) {
   const at = notes.map((n) => Math.round((place(n.onset) - first) * per)), start = Math.floor(Math.min(...at) / size) * size;
   notes.forEach((n, i) => { const k = at[i] - start; if (!slots.has(k)) slots.set(k, new Map()); slots.get(k).set(n.string, n.fret); });
   const names = new Map(), spell = speller(chart.key, 0);
-  chart.chords.forEach((c) => { const k = Math.round((place(c.start) - first) * per) - start; if (k >= 0) names.set(k, chordName(c, spell)); });
+  chart.chords.forEach((c, i) => { const k = Math.round((place(c.start) - first) * per) - start; if (k >= 0) names.set(k, nameOf ? nameOf(i) : chordName(c, spell)); });
 
   const bars = Math.floor(Math.max(...slots.keys()) / size) + 1, out = [];
   for (let b = 0; b < bars; b += BARS) {
@@ -36,5 +40,5 @@ export function writeTab(notes, chart) {
     }
     out.push([...(over.trim() ? [over] : []), ...strings].join("\n"));
   }
-  return out.join("\n\n");
+  return { text: out.join("\n\n"), from: first + start / per };
 }

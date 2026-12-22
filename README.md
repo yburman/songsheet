@@ -34,11 +34,13 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 | Lyrics over a database chart | `src/songbook/lay.js` | estimate |
 | Reading audio | `src/analysis/audio.js`, `cqt.js`, `fft.js` | signal processing |
 | Chords | `src/analysis/chords.js`, `public/models` | AI (lv-chordia) |
-| Words | `src/analysis/lyrics.worker.js` | AI (Whisper) |
+| Beats and bars | `src/analysis/beatnet.js`, `public/models` | AI (Beat This!) |
+| Words | `src/analysis/parakeet.js` on computers, `src/analysis/lyrics.worker.js` on phones and for other languages | AI (Parakeet, Whisper) |
+| Guitar out of the band | `src/analysis/stems.worker.js` | AI (Demucs) |
 | Fitting pasted lyrics, laying out the page | `src/analysis/lyrics.js`, `sheet.js` | text matching |
-| Guitar tabs | `src/tab`, `src/ui/tab.js` | pasted text, shown as written |
-| Drafting a tab from a guitar recording | `src/analysis/tab.worker.js`, `guitab` | AI (Guitab) |
-| Tempo and beats | `src/analysis/beats.js` | signal processing |
+| Guitar tabs | `src/tab`, `src/ui/tab.js`, `src/ui/guitar.js` | arranged from the chords, heard by AI, or your own |
+| Tab from the guitar alone | `src/analysis/tab.worker.js`, `guitab` | AI (Guitab) |
+| One steady tempo from the beats | `src/analysis/beats.js` | ordinary code |
 | Strumming | `src/analysis/strumming.js` | estimate |
 | Capo, keys, fingerings | `src/theory.js` | music theory |
 | Sending songs between devices | `src/share.js`, `src/ui/send.js` | |
@@ -50,4 +52,4 @@ To swap a model or move a step to a server, change its function in `src/analysis
 ## Credits
 Chords from Chordonomicon by Kantarelis, Thomas, Lyberatos, Dervakos and Stamou ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)), cut down and repacked. Song names from [Exgeds](https://huggingface.co/datasets/Exgeds/almost-a-million-spotify-tracks) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and maharshipandya's Spotify tracks dataset (BSD).
 
-Chord model from [lv-chordia](https://pypi.org/project/lv-chordia/) (MIT), converted to ONNX. [Guitab](https://github.com/DanieleMorotti/guitab) by Daniele Morotti for tab drafts (code MIT, model [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), downloaded from its own page). [Whisper](https://huggingface.co/onnx-community/whisper-base_timestamped) by OpenAI. [ONNX Runtime](https://onnxruntime.ai) (MIT). [Transformers.js](https://github.com/huggingface/transformers.js) (Apache 2.0). [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT).
+Chord model from [lv-chordia](https://pypi.org/project/lv-chordia/) (MIT), converted to ONNX. [Guitab](https://github.com/DanieleMorotti/guitab) by Daniele Morotti for tabs (code MIT, model [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), downloaded from its own page). [Whisper](https://huggingface.co/onnx-community/whisper-base_timestamped) by OpenAI. [Parakeet TDT 0.6B](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx) by NVIDIA (CC BY 4.0). [Beat This!](https://github.com/CPJKU/beat_this) (MIT). [Demucs](https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx) by Meta (MIT). [ONNX Runtime](https://onnxruntime.ai) (MIT). [Transformers.js](https://github.com/huggingface/transformers.js) (Apache 2.0). [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT).

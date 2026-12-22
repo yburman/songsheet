@@ -90,6 +90,13 @@ export function toBytes(song) {
   return Uint8Array.from(w.bytes);
 }
 
+/** Bars aren't sent. The strumming pattern knows them, and without one they start where most chords do. Beats are in hundredths. */
+function barsOf(beats, chords) {
+  const ones = [0, 0, 0, 0];
+  for (const c of chords) { const i = beats.findIndex((b) => Math.abs(b / 100 - c.start) < 0.05); if (i >= 0) ones[i % 4]++; }
+  return { meter: 4, phase: ones.indexOf(Math.max(...ones)) };
+}
+
 /** Links can come from anyone, so every value is checked on the way in. */
 export function fromBytes(bytes) {
   const r = new Reader(bytes);
@@ -134,7 +141,7 @@ export function fromBytes(bytes) {
   if (!chords.length && !tab) throw broken();
   return {
     id, title, artist, youtube: /^[\w-]{11}$/.test(youtube) ? youtube : null,
-    chart: { duration, bpm, beats: beats.map((b) => b / 100), chords, key: { tonic: k >> 1, minor: k % 2 === 1 }, strum, heard, wordsFailed, lyrics, offset, view, ...(book && { book }), ...(tab && { tab }) },
+    chart: { duration, bpm, beats: beats.map((b) => b / 100), chords, key: { tonic: k >> 1, minor: k % 2 === 1 }, strum, ...(!strum && beats.length && barsOf(beats, chords)), heard, wordsFailed, lyrics, offset, view, ...(book && { book }), ...(tab && { tab }) },
   };
 }
 

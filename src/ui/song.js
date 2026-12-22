@@ -1,21 +1,25 @@
 // The song page: chords over lyrics, strumming, capo, key and playback.
 import { bookChart, hasChords, isTimed, layOut, LONGEST_LYRICS } from "../chart.js";
+import { canSeparate } from "../analysis/index.js";
 import * as library from "../data/library.js";
 import { videoId } from "../sources.js";
+import { arrangeTab } from "../tab/arrange.js";
+import { BARS } from "../tab/write.js";
 import { chordName, easiestCapo, keyName, same, shape, speller, voicings } from "../theory.js";
 import { diagram } from "./diagram.js";
 import { $, boxOpen, button, clock, closeBox, done, el, field, openBox, sureButton, svg } from "./dom.js";
-import { filePlayer, silentPlayer, youtubePlayer } from "./players.js";
+import { findGuitar, news, state as guitar } from "./guitar.js";
+import { filePlayer, silentPlayer, steady, youtubePlayer } from "./players.js";
 import { sendBox } from "./send.js";
 import { pluckChord } from "./sound.js";
-import { drawTab, tabBox } from "./tab.js";
+import { drawTab, playLine, tabBox } from "./tab.js";
 
 let song = null, chart = null, sheet = [], view = null, useRecording = null, removeSong = null;
 let shown = [];       // the shape for each chord, or null where simplifying made it a repeat
 let marks = [];       // elements for each chord
 let rows = [], loop = null, scrolledAt = 0;
 let live = { chord: -1, row: -1, slot: -1 };
-let player = null, audio = null, mode = "silent", speed = 1, opened = 0, wasPlaying = false;
+let player = null, clockwork = null, made = null, audio = null, mode = "silent", speed = 1, opened = 0, wasPlaying = false;
 
 export async function openSong(id, { addRecording, forget }) {
   const found = await library.get(id);
@@ -107,8 +111,11 @@ function drawOrigin() {
         saveSoon();
       }));
     }
-  } else if (book?.agree) kids.push(el("b", "", "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);
-  else kids.push(el("b", "", "Heard by AI, so expect some mistakes."), book ? " The chord database has a chart under this name, but it doesn't fit your recording, so it wasn't used." : "");
+  } else {
+    if (chart.part) kids.push(`Only the first ${clock(chart.duration)} of this song was heard. Add it again and keep listening to get the rest. `);
+  }
+  if (timed && book?.agree) kids.push(el("b", "", "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);
+  else if (timed) kids.push(el("b", "", "Heard by AI, so expect some mistakes."), book ? " The chord database has a chart under this name, but it doesn't fit your recording, so it wasn't used." : "");
   $("origin").replaceChildren(...kids);
 }
 
@@ -140,31 +147,58 @@ function render() {
   drawStrum();
   arrange();
   live = { chord: -1, row: -1, slot: -1 };
+  counted = "";
   tick();
 }
 
 /** Chords and tab sit side by side when the song has both. With only one of them, that one gets the page to itself. */
 function arrange() {
-  const both = hasChords(chart) && !!chart.tab, show = both ? view.show ?? "both" : chart.tab ? "tab" : "chords";
-  $("tab-chords").textContent = both ? "Chords & Tab" : chart.tab ? "Tab" : "Chords";
+  made = null;
+  if (!chart.tab && isTimed(chart)) {
+    const shapes = chart.chords.map((c) => shape(c, bend(), view.simple));
+    const tab = arrangeTab(chart, (i) => voicings(shapes[i], view.simple)[0], (i) => name(shapes[i]));
+    if (tab?.text) made = { source: "made", ...tab };
+  }
+  const tab = chart.tab ?? made, both = hasChords(chart) && !!tab;
+  // On a narrow screen an arranged tab would only push things around, so it waits behind its button.
+  const show = both ? view.show ?? (made && innerWidth < 900 ? "chords" : "both") : tab ? "tab" : "chords";
+  $("tab-chords").textContent = both ? "Chords & Tab" : tab ? "Tab" : "Chords";
   $("tab-strum").hidden = !hasChords(chart);
-  $("add-tab").hidden = !!chart.tab;
+  $("add-tab").hidden = !!tab;
   $("show").hidden = !both;
   for (const b of $("show").children) b.setAttribute("aria-pressed", b.dataset.show === show);
   $("pane-chords").hidden = show === "tab";
   $("pane-tab").hidden = show === "chords";
   $("tools").hidden = show === "tab";
   $("player").classList.toggle("both", show === "both");
-  drawTab(chart.tab, view.capo || view.shift);
+  $("pane-tab").scrollTop = 0;
+  for (const [n, e] of [["head", "header"], ["foot", "footer"]]) $("player").style.setProperty(`--${n}`, `${document.querySelector(`#player ${e}`).offsetHeight}px`);
+  drawTab(tab, view.capo || view.shift);
+  drawGuitar();
 }
+/** How the search for the guitar is going, above the tab. */
+function drawGuitar() {
+  const now = song && guitar.get(song.id);
+  $("tab-work").hidden = !now;
+  if (now) $("tab-work").textContent = now.over ?? `${now.step}, ${Math.round(now.f * 100)}%.${now.slow ? " This computer has no fast graphics for it, so it takes several minutes." : ""} You can keep playing.`;
+}
+news.addEventListener("change", drawGuitar);
+news.addEventListener("found", async ({ id }) => {
+  if (song?.id !== id) return;
+  const { chart: { tab, strum } } = await library.get(id);
+  if (song?.id !== id) return;
+  chart = { ...chart, tab, strum };
+  render();
+});
 function changeTab(tab) {
   const { tab: _, ...rest } = chart;
   chart = tab ? { ...rest, tab } : rest;
   if (tab && !_) view.show = "both";
+  if (song) guitar.delete(song.id);
   render();
   saveSoon();
 }
-const openTab = () => tabBox({ tab: chart.tab, chart, only: !hasChords(chart), audio: isTimed(chart) ? audio : null }, changeTab);
+const openTab = () => tabBox({ tab: chart.tab, only: !hasChords(chart), listen: audio && isTimed(chart) && canSeparate() && !guitar.get(song.id)?.step ? () => findGuitar(song.id, audio) : null }, changeTab);
 $("add-tab").onclick = $("edit-tab").onclick = openTab;
 for (const b of $("show").children) b.onclick = () => { change({ show: b.dataset.show }); window.scrollTo(0, 0); };
 
@@ -304,7 +338,7 @@ function tab(which) {
     $(`tab-${t}`).tabIndex = t === which ? 0 : -1;
     $(`view-${t}`).hidden = t !== which;
   }
-  if (which === "chords") drawTab(chart.tab, view.capo || view.shift);
+  if (which === "chords") drawTab(chart.tab ?? made, view.capo || view.shift);
   if (which !== "strum") preview.stop();
   window.scrollTo(0, 0);
 }
@@ -377,8 +411,8 @@ function drawStrum() {
 /* ---------- Playback ---------- */
 
 const offset = () => (mode === "video" ? chart.offset || 0 : 0);
-const now = () => (player ? Math.max(0, player.time - offset()) : 0);
-const seek = (t) => player?.seek(Math.max(0, t + offset()));
+const now = () => (player ? Math.max(0, clockwork.time - offset()) : 0);
+const seek = (t) => { player?.seek(Math.max(0, t + offset())); clockwork?.jump(); };
 
 async function usePlayer(want) {
   const { id } = song, at = ++opened, events = { onChange: changed, onError: (m) => at === opened && note(m) };
@@ -389,7 +423,7 @@ async function usePlayer(want) {
   $("video").hidden = want !== "video";
   $("player").classList.toggle("video", want === "video");
   $("play").disabled = true;
-  $("track").hidden = $("loop").hidden = !isTimed(chart);
+  $("track").hidden = $("loop").hidden = $("pulse").hidden = !isTimed(chart);
   drawSource();
   let next;
   try {
@@ -402,7 +436,9 @@ async function usePlayer(want) {
   }
   if (at !== opened) return next.close();
   player = next;
+  clockwork = steady(next);
   player.rate(speed);
+  clockwork.rate(speed);
   $("play").disabled = false;
   tick();
 }
@@ -457,7 +493,7 @@ function find(list, t, start) {
 function tick() {
   if (!song) return;
   const t = now(), paused = player?.paused ?? true;
-  if (!isTimed(chart) || $("pane-chords").hidden) glide(t, paused);
+  if (!isTimed(chart) || ($("pane-chords").hidden && (chart.tab ?? made)?.from === undefined)) glide(t, paused);
   if (!isTimed(chart)) return;
   if (loop?.to != null && !paused && (t >= loop.end - 0.03 || t < loop.start - 0.5)) seek(loop.start);
   $("now").textContent = clock(t);
@@ -481,11 +517,17 @@ function tick() {
     rows[live.row]?.classList.remove("live");
     rows[r]?.classList.add("live");
     live.row = r;
-    if (r >= 0 && !paused && !$("view-chords").hidden && !$("pane-chords").hidden && Date.now() - scrolledAt > 4000) {
-      const top = rows[r].getBoundingClientRect().top + scrollY - innerHeight * 0.4;
-      window.scrollTo({ top, behavior: "smooth" });
-    }
   }
+  sing(r, t);
+  const line = tabLine(t);
+  if (!paused && !$("view-chords").hidden) {
+    if (!$("pane-chords").hidden) {
+      if (line.node && $("player").classList.contains("both")) followTab(line);
+      if (r >= 0) follow(rows[r], rows[r + 1], (t - sheet[r].start) / (sheet[r].end - sheet[r].start));
+    }
+    else if (line.node) follow(line.node, line.node.nextElementSibling, line.part);
+  } else drift = null;
+  pulse(t, paused, c);
   if (chart.strum && !preview.timer) {
     const st = chart.strum, b = find(chart.beats, t, (x) => x);
     if (paused || b < st.phase || b + 1 >= chart.beats.length) mark(-1);
@@ -494,6 +536,61 @@ function tick() {
       mark(((b - st.phase) % st.meter) * per + Math.min(per - 1, Math.floor(part * per)));
     }
   }
+}
+
+/** Light up the words as they are sung. */
+function sing(r, t) {
+  for (const i of [r - 1, r]) rows[i]?.querySelectorAll(".word").forEach((w, k) => w.classList.toggle("sung", i === r && t + 0.05 >= sheet[i].words[k].t));
+}
+
+/** The line of the tab being played, for tabs written on this song's beats: { node, part }. */
+function tabLine(t) {
+  const from = (chart.tab ?? made)?.from;
+  if (from === undefined || $("pane-tab").hidden) return {};
+  const size = BARS * (chart.strum?.meter ?? chart.meter ?? 4), b = find(chart.beats, t, (x) => x), i = Math.floor((b - from) / size);
+  if (b < 0 || i < 0) return {};
+  const within = b + 1 < chart.beats.length ? (t - chart.beats[b]) / (chart.beats[b + 1] - chart.beats[b]) : 0;
+  return { node: playLine(i), part: (b - from - i * size + within) / size };
+}
+
+/** Glide so that the point being played stays at the same height, moving with the music instead of jumping from line to line. */
+let drift = null; // where the page is, more finely than the browser tells
+function follow(here, next, part) {
+  const at = performance.now();
+  if (Date.now() - scrolledAt < 4000) { drift = null; return; }
+  const top = here.getBoundingClientRect().top + scrollY, down = next && !next.hidden ? next.getBoundingClientRect().top + scrollY : top + here.offsetHeight;
+  const want = Math.max(0, Math.min(document.documentElement.scrollHeight - innerHeight, top + (down - top) * Math.min(1, Math.max(0, part)) - innerHeight * 0.38));
+  if (!drift || Math.abs(drift.y - scrollY) > 3) drift = { y: scrollY, at };
+  const gone = Math.min(0.1, (at - drift.at) / 1000);
+  drift.y += (want - drift.y) * (1 - Math.exp(-3 * gone));
+  drift.at = at;
+  if (Math.round(drift.y) !== Math.round(scrollY)) window.scrollTo({ top: drift.y, behavior: "instant" });
+}
+
+/** Beside the words, the tab keeps its own place in its own pane. */
+let tabAt = null;
+function followTab({ node, part }) {
+  const pane = $("pane-tab");
+  if (pane.scrollHeight <= pane.clientHeight + 4 || Date.now() - scrolledAt < 4000) { tabAt = null; return; }
+  const top = node.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop, want = Math.max(0, top + node.offsetHeight * part - pane.clientHeight * 0.4);
+  if (tabAt === null || Math.abs(tabAt - pane.scrollTop) > 3) tabAt = pane.scrollTop;
+  tabAt = Math.min(tabAt + (want - tabAt) * 0.05, pane.scrollHeight - pane.clientHeight);
+  pane.scrollTop = tabAt;
+}
+
+/** The count of the bar, and which chord comes next in how many beats. */
+let counted = "";
+function pulse(t, paused, c) {
+  const meter = chart.strum?.meter ?? chart.meter ?? 4, phase = chart.strum?.phase ?? chart.phase ?? 0, b = find(chart.beats, t + 0.02, (x) => x);
+  let n = chart.chords.findIndex((x, i) => i > c && x.start > t + 0.02 && shown[i]);
+  const left = n < 0 ? 0 : chart.beats.filter((x) => x > t + 0.02 && x < chart.chords[n].start - 0.05).length + 1;
+  const say = [b < 0 ? -1 : (((b - phase) % meter) + meter) % meter, meter, c, left <= 2 * meter ? n : -1, left].join();
+  if (say === counted) return;
+  counted = say;
+  const dots = $("count");
+  if (dots.children.length !== meter) dots.replaceChildren(...Array.from({ length: meter }, (_, i) => el("i", "", String(i + 1))));
+  [...dots.children].forEach((d, i) => d.classList.toggle("on", !paused && i === +say.split(",")[0]));
+  $("coming").textContent = n >= 0 && left <= 2 * meter ? `${c >= 0 ? `${name(shown[c])}, then ` : ""}${name(shown[n])} in ${left}` : c >= 0 ? name(shown[c]) : "";
 }
 
 /** With no real timing, just move the page along evenly until the end of the video, or at an easy pace. */
@@ -535,6 +632,7 @@ const SPEEDS = [1, 0.75, 0.5]; // YouTube's player only offers these below full 
 function setSpeed(s) {
   speed = s;
   player?.rate(s);
+  if (player) clockwork.rate(s);
   $("speed").textContent = `${s}×`;
   $("speed").classList.toggle("on", s !== 1);
 }

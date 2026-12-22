@@ -28,12 +28,12 @@ test("fitting a tab to a narrow screen loses nothing", () => {
 });
 test("writing notes on the beat", () => {
   const chart = { beats: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4], strum: null, key: { tonic: 0, minor: false }, chords: [{ start: 0, end: 4, root: 0, q: "", bass: 0 }] };
-  const text = writeTab([{ onset: 0.01, string: 5, fret: 3 }, { onset: 0.26, string: 3, fret: 0 }, { onset: 0.5, string: 1, fret: 12 }, { onset: 2.02, string: 6, fret: 0 }], chart).split("\n");
+  const text = writeTab([{ onset: 0.01, string: 5, fret: 3 }, { onset: 0.26, string: 3, fret: 0 }, { onset: 0.5, string: 1, fret: 12 }, { onset: 2.02, string: 6, fret: 0 }], chart).text.split("\n");
   assert.equal(text[0], "  C");
   assert.equal(text[1], "e|----12-----------|----------------|".replace("-----------|", "-----------|"));
   assert.equal(text[5], "A|3----------------|----------------|");
   assert.equal(text[6], "E|-----------------|0---------------|");
-  assert.equal(writeTab([], chart), "");
+  assert.equal(writeTab([], chart).text, "");
 });
 test("a song that is only a tab, and sending tabs", () => {
   const song = { id: "3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90", title: "x", artist: "", youtube: null, chart: tabChart({ source: "pasted", text: TAB }) };

@@ -1,6 +1,6 @@
 // Approximation, not AI: measures how hard each part of the bar is hit, averaged over the song.
 // Whether a stroke goes down or up is a rule (the hand keeps swinging), not something heard.
-import { HOP, median, melDb, nearest } from "./beats.js";
+import { HOP, median, melDb } from "./beats.js";
 
 /** Sudden rises in the range where a strummed guitar speaks, about 160 Hz to 4 kHz. */
 function attacks(y, sr) {
@@ -15,19 +15,6 @@ function attacks(y, sr) {
   return env.map((v) => Math.min(v, cap));
 }
 
-/** Beats per bar (3 or 4) and which beat is "one", judged by where chords change. */
-function findBars(beats, changes) {
-  if (changes.length < 4) return { meter: 4, phase: 0 };
-  const at = changes.map((c) => nearest(beats, c));
-  const [four, three] = [4, 3].map((meter) => {
-    const counts = Array(meter).fill(0);
-    at.forEach((i) => counts[i % meter]++);
-    const top = Math.max(...counts);
-    return { meter, phase: counts.indexOf(top), lift: top / at.length - 1 / meter };
-  });
-  return three.lift - 0.12 > four.lift ? three : four; // waltz time has to earn it
-}
-
 /** The line between struck and ringing: the widest gap in a sensible range. */
 function threshold(values) {
   const v = [...values].sort((a, b) => a - b);
@@ -39,8 +26,8 @@ function threshold(values) {
   return cut;
 }
 
-export function strumming(y, sr, beats, changes) {
-  const env = attacks(y, sr), rate = sr / HOP, { meter, phase } = findBars(beats, changes);
+export function strumming(y, sr, { beats, meter, phase }) {
+  const env = attacks(y, sr), rate = sr / HOP;
   const step = median(beats.slice(1).map((b, i) => b - beats[i])), reach = step * 0.09;
   let bars = [];
   for (let b = phase; b + meter < beats.length; b += meter) {

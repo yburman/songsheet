@@ -1,5 +1,5 @@
 // The first page: adding a song, the library, and moving between pages.
-import { analyze, Problem } from "./analysis/index.js";
+import { analyze, canSeparate, Problem } from "./analysis/index.js";
 import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, tabChart } from "./chart.js";
 import * as library from "./data/library.js";
 import { removed } from "./data/online.js";
@@ -7,16 +7,17 @@ import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
 import { charts, search } from "./songbook/book.js";
 import { clean, hasTab, LONGEST_TAB } from "./tab/text.js";
-import { keyName } from "./theory.js";
-import { $, closeBox, el, button, sureButton } from "./ui/dom.js";
+import { chordName, keyName } from "./theory.js";
+import { $, clock, closeBox, el, button, sureButton } from "./ui/dom.js";
 import { canListen, listen, shareTab } from "./ui/listen.js";
 import { accept, startOnline } from "./ui/online.js";
+import { dropGuitar, findGuitar } from "./ui/guitar.js";
 import { closeSong, openSong } from "./ui/song.js";
 import "./style.css";
 
 let work = null;
 /** Remove a song here, and online when there is an online library. */
-async function forget(id) { await library.remove(id); removed(id); library.changes.dispatchEvent(new Event("change")); }
+async function forget(id) { dropGuitar(id); await library.remove(id); removed(id); library.changes.dispatchEvent(new Event("change")); }
 const say = (message) => { $("error").textContent = message; $("error").hidden = !message; };
 
 const fail = say;
@@ -124,8 +125,9 @@ function offerListening(id) {
   const can = !!id && canListen();
   $("listen").hidden = !id;
   $("listen-now").hidden = !can;
-  $("listen-help").textContent = can ? "Plays the video here from start to finish and works out the chords, timing and strumming. Choose Share when your browser asks. The sound is not kept."
+  $("listen-help").textContent = can ? "Plays the video here and works out the chords, words, rhythm and tab while it runs. It tells you when it has heard enough. Choose Share when your browser asks. The sound is not kept."
     : "To have AI listen to a video, open this page in Chrome or Edge on a computer.";
+  $("fast-line").hidden = !can;
   $("sung").hidden = !can && !picked.file;
 }
 $("listen-now").onclick = () => { fail(""); picked.shared = shareTab(); picked.shared.catch(() => {}); form.requestSubmit(); };
@@ -196,46 +198,55 @@ form.onsubmit = async (e) => {
   busy(true);
   $("doing").textContent = title;
   try {
-    let file = added, offset = 0;
+    const language = $("language").value || null, onStep = (step, f) => { $("step").textContent = step; $("bar").value = f; };
+    let video = null;
     if (shared) {
-      $("watch").hidden = $("enough").hidden = false;
-      const stream = await shared;
-      ({ blob: file, offset } = await listen(stream, youtube, $("watch-screen"), {
-        signal: mine.signal, onStep: (step, f) => { $("step").textContent = step; $("bar").value = f; }, ready: (finish) => { $("enough").onclick = finish; },
-      }));
-      $("watch").hidden = $("enough").hidden = true;
+      $("watch").hidden = false;
+      video = await listen(await shared, youtube, $("watch-screen"), { speed: $("fast").checked ? 2 : 1, language, signal: mine.signal, onHeard, ready: (finish) => { $("enough").onclick = finish; } });
+      $("watch").hidden = $("ready").hidden = true;
     }
     awake = await navigator.wakeLock?.request("screen").catch(() => null);
-    const heard = await analyze(await sources.file.getAudio(file), {
-      language: $("language").value || null, signal: mine.signal,
-      onStep: (step, f) => { $("step").textContent = step; $("bar").value = f; },
-    });
+    const heard = video ? await video.hearing.finish(onStep) : await analyze(await sources.file.getAudio(added), { language, signal: mine.signal, onStep });
+    if (mine.signal.aborted) return;
     let chart = makeChart(heard, lyrics);
     const same = match ?? (refused ? null : found.find((s) => s.sure));
     if (same) {
       try { chart = checkAgainst(chart, same, (await charts(same)).map((c) => c.text)); } catch (err) { console.warn("chord database", err); }
     }
-    if (shared) chart.offset = offset;
+    if (video) { chart.offset = video.offset; if (video.part) chart.part = true; }
     if (tab) chart.tab = tab;
     if (replaces) chart.view = { ...chart.view, ...replaces.chart.view };
     const song = await library.save({ ...about, chart });
     // The chart is what matters. If the recording doesn't fit on the device, it can be added again later.
-    if (!shared) await library.setAudio(song.id, file).catch(() => {});
+    if (!video) await library.setAudio(song.id, added).catch(() => {});
+    // The guitar takes longest to find, so that happens while the song is already open.
+    if (canSeparate() && tab?.source !== "pasted") findGuitar(song.id, video?.sound ?? added);
     navigator.storage?.persist?.();
     clearForm();
     location.hash = song.id;
   } catch (err) {
-    if (err.name !== "AbortError") {
+    if (err.name !== "AbortError" && !mine.signal.aborted) {
       console.error(err);
       fail(err instanceof Problem || /device|storage/.test(err.message) ? err.message : "Something went wrong while listening. Reload the page and try again. If it keeps happening on a phone, try a computer.");
     }
   } finally {
     awake?.release();
     work = null;
-    $("watch").hidden = $("enough").hidden = true;
+    $("watch").hidden = $("ready").hidden = true;
+    $("so-far").textContent = "";
     busy(false);
   }
 };
+/** While a video plays: how far it is, the chords so far, and word when they are enough. */
+let said = false;
+function onHeard({ seconds, length, chords, enough, waiting }) {
+  $("bar").value = length ? seconds / length : 0;
+  $("step").textContent = waiting ? "Waiting for the video to play" : `Heard ${clock(seconds)}${length ? ` of ${clock(length)}` : ""}`;
+  $("so-far").textContent = chords.map((c) => chordName(c)).join("  ");
+  if (seconds < 3) said = false;
+  if (enough && !said) { said = true; $("ready").hidden = false; $("enough").focus({ preventScroll: true }); }
+}
+$("on").onclick = () => { $("ready").hidden = true; };
 $("cancel").onclick = () => work?.abort();
 addEventListener("beforeunload", (e) => { if (work) e.preventDefault(); });
 

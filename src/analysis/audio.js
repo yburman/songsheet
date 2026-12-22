@@ -23,6 +23,12 @@ export async function decode(blob) {
   return y;
 }
 
+/** Both channels at 44.1 kHz, as the model that separates instruments wants them. */
+export async function decodeStereo(blob) {
+  const sound = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await blob.arrayBuffer());
+  return { left: sound.getChannelData(0), right: sound.getChannelData(sound.numberOfChannels > 1 ? 1 : 0) };
+}
+
 export async function forSpeech(y) {
   const ctx = new OfflineAudioContext(1, Math.ceil((y.length * SPEECH_RATE) / RATE), SPEECH_RATE);
   const buffer = ctx.createBuffer(1, y.length, RATE), source = ctx.createBufferSource();
@@ -33,22 +39,14 @@ export async function forSpeech(y) {
   return (await ctx.startRendering()).getChannelData(0);
 }
 
-/** Cut into pieces of at most 28 s at the quietest nearby moment, so words are not split. */
-export function pieces(audio, rate = SPEECH_RATE, longest = 28) {
-  const out = [], hop = rate / 20;
-  for (let from = 0; from < audio.length;) {
-    let to = Math.min(audio.length, from + longest * rate);
-    if (to < audio.length) {
-      let quiet = Infinity, at = to;
-      for (let i = to - 6 * rate; i + 4 * hop <= to; i += hop) {
-        let v = 0;
-        for (let k = i; k < i + 4 * hop; k += 4) v += audio[k] * audio[k];
-        if (v < quiet) { quiet = v; at = i + 2 * hop; }
-      }
-      to = Math.round(at);
-    }
-    if (to - from > rate / 2) out.push({ start: from / rate, audio: audio.slice(from, to) });
-    from = to;
+/** Where to cut a piece of sound so words are not split: the quietest moment in its last 6 seconds. */
+export function quietest(sound, rate) {
+  const hop = Math.round(rate / 20), n = sound.length;
+  let quiet = Infinity, at = n;
+  for (let i = Math.max(0, n - 6 * rate); i + 4 * hop <= n; i += hop) {
+    let v = 0;
+    for (let k = i; k < i + 4 * hop; k += 4) v += sound[k] * sound[k];
+    if (v < quiet) { quiet = v; at = i + 2 * hop; }
   }
-  return out;
+  return at;
 }

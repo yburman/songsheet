@@ -78,8 +78,8 @@ function kernels(freqs, sr, q, size) {
 }
 
 /** Returns { data, frames }: frames x 252 magnitudes, row by row. */
-export function spectrogram(y, sr, onProgress = () => {}) {
-  const tuning = estimateTuning(y, sr), r2 = 2 ** (2 / PER_OCTAVE), q = (r2 + 1) / (r2 - 1);
+export function spectrogram(y, sr, tuning = estimateTuning(y, sr)) {
+  const r2 = 2 ** (2 / PER_OCTAVE), q = (r2 + 1) / (r2 - 1);
   const all = Array.from({ length: FIRST_BIN + BINS }, (_, k) => LOWEST * 2 ** ((tuning + k) / PER_OCTAVE));
   const frames = 1 + Math.floor(y.length / HOP), data = new Float32Array(frames * BINS);
   const fftSize = (len) => 2 ** Math.ceil(Math.log2(len));
@@ -98,7 +98,7 @@ export function spectrogram(y, sr, onProgress = () => {}) {
 
   // Everything else, an octave at a time, slowing the signal down as the notes get lower.
   let sound = y, rate = sr, hop = HOP;
-  for (let top = split, step = 1; top > FIRST_BIN; top -= PER_OCTAVE, step++) {
+  for (let top = split; top > FIRST_BIN; top -= PER_OCTAVE) {
     const from = Math.max(top - PER_OCTAVE, FIRST_BIN), freqs = all.slice(from, top);
     const size = fftSize((q * rate) / freqs[0]), set = kernels(freqs, rate, q, size);
     const gain = freqs.map((f) => Math.sqrt(sr / rate) / Math.sqrt((q * sr) / f));
@@ -115,7 +115,6 @@ export function spectrogram(y, sr, onProgress = () => {}) {
       }
     });
     if (from > FIRST_BIN && hop % 2 === 0 && all[from - 1] <= rate / 5) { sound = halve(sound); rate /= 2; hop /= 2; }
-    onProgress(step / Math.ceil((split - FIRST_BIN) / PER_OCTAVE));
   }
   return { data, frames, tuning };
 }

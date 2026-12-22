@@ -52,7 +52,10 @@ progress::-webkit-progress-bar { background: var(--raise); } progress::-webkit-p
 #step { color: var(--soft); margin-top: .6rem; }
 #library { margin-top: 3rem; } .bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; } #online { color: var(--chord); } #none { color: var(--soft); }
 .second { width: 100%; min-height: 3.25rem; border-radius: 12px; border: 2px solid var(--chord); color: var(--chord); font-weight: 700; margin-bottom: .6rem; } #listen .help { margin-top: 0; }
-#watch-screen { width: min(100%, 480px); aspect-ratio: 16 / 9; margin: 0 0 1rem; background: #000; } #watch-screen > * { display: block; width: 100%; height: 100%; border: 0; } #enough { margin: 1rem 0 0; }
+#watch-screen { width: min(100%, 480px); aspect-ratio: 16 / 9; margin: 0 0 1rem; background: #000; } #watch-screen > * { display: block; width: 100%; height: 100%; border: 0; } #so-far { font-size: 1.25rem; font-weight: 700; color: var(--chord); margin-top: .75rem; min-height: 1.8rem; } #so-far:empty { display: none; }
+#ready { margin-top: 1rem; padding: 1rem; border-radius: 16px; background: var(--panel); } #ready h2 { font-size: 1.25rem; } #ready p { color: var(--soft); margin: .25rem 0 1rem; } #ready .primary { width: 100%; } #progress #ready .plain { display: block; margin: .5rem auto 0; }
+.check { display: flex; gap: .6rem; align-items: center; min-height: 44px; } .check input { accent-color: var(--chord); width: 1.15rem; height: 1.15rem; }
+#enough { margin: 1rem 0 0; }
 .steps { padding-left: 1.2rem; display: grid; gap: .75rem; margin: 1rem 0; } .steps li { color: var(--soft); } .steps b { color: var(--text); }
 #library h2 { font-size: 1.125rem; } #where { color: var(--soft); font-size: .9375rem; margin-bottom: .75rem; }
 #songs { list-style: none; padding: 0; }
@@ -96,6 +99,7 @@ header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: .
 #sheet { padding: .5rem 1rem 40vh; font-size: 1.1875rem; }
 .row { display: flex; flex-wrap: wrap; align-items: flex-end; padding: .3rem .75rem; margin: 0 -.75rem; border-radius: 10px; cursor: pointer; }
 .row.live { background: var(--panel); }
+.word { transition: color .15s; } .playing .row.live .word:not(.sung) > span:last-child { color: #b4c0cb; }
 .row.looped { box-shadow: inset 3px 0 var(--chord); }
 .word { display: inline-flex; flex-direction: column; justify-content: flex-end; margin-right: .32em; }
 .over { display: flex; gap: .3rem; min-height: 1.6rem; padding-right: .25rem; }
@@ -121,6 +125,13 @@ header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: .
 #tab-sheet pre { color: #7d8b99; margin-bottom: .9rem; overflow-x: auto; } #tab-sheet pre b { color: var(--text); font-weight: 700; } #tab-sheet .names, #tab-sheet .chords { color: var(--chord); font-weight: 700; }
 .both #sheet { padding-bottom: 1rem; }
 dialog .draft { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); } dialog h3 { font-size: 1rem; } dialog .draft .done { margin-top: 0; } dialog progress { margin-bottom: 1rem; }
+
+#tab-work { color: var(--chord); } #tab-sheet .system { border-left: 3px solid transparent; padding-left: .6rem; margin-left: -.75rem; border-radius: 4px; } #tab-sheet .system.live { border-color: var(--chord); background: var(--panel); }
+
+/* Counting along */
+#pulse { max-width: 50rem; margin: 0 auto; display: flex; align-items: center; justify-content: center; gap: .9rem; min-height: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#count { display: flex; gap: .3rem; } #count i { width: 1.6rem; line-height: 1.6rem; text-align: center; font-style: normal; font-size: .8125rem; border-radius: 50%; background: var(--raise); color: var(--soft); }
+#count i.on { background: var(--text); color: var(--bg); } #count i.on:first-child { background: var(--chord); color: var(--on-chord); } #coming { min-width: 9.5rem; }
 
 /* Strumming */
 #view-strum { padding: 1.5rem 1rem; }
@@ -180,7 +191,7 @@ dialog .primary { width: 100%; } dialog .done { margin-top: .75rem; } #arriving 
 }
 @media (min-width: 900px) {
   #player.both { max-width: 88rem; } .both #panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .both #sheet { padding-bottom: 40vh; }
-  .both #pane-tab { position: sticky; top: 11.5rem; max-height: calc(100dvh - 20rem); overflow-y: auto; border-left: 1px solid var(--line); padding-bottom: 1rem; }
+  .both #pane-tab { position: sticky; top: var(--head); max-height: calc(100dvh - var(--head) - var(--foot)); overflow-y: auto; border-left: 1px solid var(--line); padding-bottom: 1rem; }
   .shape { width: 96px; } #sheet { font-size: 1.3125rem; } .chord { font-size: 1.125rem; }
   #video { position: absolute; bottom: calc(100% + 1rem); right: 1rem; margin: 0; }
 }

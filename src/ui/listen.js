@@ -1,9 +1,13 @@
 // Hears a video while it plays in this tab, through the browser's own tab sharing. Nothing is downloaded from YouTube,
 // and the sound is thrown away once the chords are worked out.
-import { LONGEST, Problem } from "../analysis/audio.js";
+import { LONGEST, Problem, RATE } from "../analysis/audio.js";
+import { heardEnough } from "../analysis/enough.js";
+import { startHearing } from "../analysis/index.js";
+import { stretcher } from "../analysis/stretch.js";
 import { youtubePlayer } from "./players.js";
+import tap from "./tap.worklet.js?url";
 
-const LEAST = 20; // seconds
+const LEAST = 20, FULL = 44100, HOLD = 1000; // seconds, samples a second, and ms that sound waits to be sure the video was really moving
 /** Only Chrome, Edge and their relatives on a computer can share a tab's sound. */
 export const canListen = () => !!navigator.mediaDevices?.getDisplayMedia && !!window.MediaRecorder && navigator.userAgentData?.mobile === false && navigator.userAgentData.brands.some((b) => b.brand === "Chromium");
 
@@ -23,57 +27,100 @@ export async function shareTab() {
   return stream;
 }
 
+/** Halves the rate of a stream of sound, softening what the lower rate can't hold. */
+function halver() {
+  let held = new Float32Array(6);
+  return (x) => {
+    const all = new Float32Array(held.length + x.length), out = new Float32Array(x.length >> 1);
+    all.set(held); all.set(x, held.length);
+    for (let i = 0; i < out.length; i++) { const k = 2 * i; out[i] = (16 * all[k + 3] + 9 * (all[k + 2] + all[k + 4]) - all[k] - all[k + 6]) / 32; }
+    held = all.slice(-6);
+    return out;
+  };
+}
+function joined(parts) {
+  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
 /**
- * Plays the video from the start and records what the tab plays. Resolves to { blob, offset } when it ends or `enough()` is called,
- * where `offset` is the video's time at the start of the recording.
+ * Plays the video from the start, faster than normal if `speed` says so, and works the song out while it plays.
+ * `onHeard({ seconds, length, chords, enough, waiting })` reports what is known so far. `ready(finish)` hands over a way to stop early.
+ * Resolves to { hearing, offset, part, sound }: the analysis to finish, the video's time at the start of what was heard,
+ * whether the song was cut short, and the sound itself for finding the guitar.
  */
-export async function listen(stream, id, holder, { onStep, signal, ready }) {
-  const type = ["audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
-  const recorder = new MediaRecorder(new MediaStream(stream.getAudioTracks()), { mimeType: type, audioBitsPerSecond: 192000 }), parts = [];
-  let player = null, timer = 0;
-  recorder.ondataavailable = (e) => parts.push(e.data);
+export async function listen(stream, id, holder, { speed, language, onHeard, signal, ready }) {
+  const context = new AudioContext({ sampleRate: FULL }), hearing = startHearing({ language, signal });
+  let player = null, timer = 0, finished = false;
   try {
-    return await new Promise((resolve, reject) => {
-      const stop = () => reject(new DOMException("Stopped", "AbortError"));
-      if (signal.aborted) return stop();
-      signal.addEventListener("abort", stop);
+    await context.audioWorklet.addModule(tap);
+    if (signal.aborted) throw new DOMException("Stopped", "AbortError");
+    const node = new AudioWorkletNode(context, "tap", { numberOfOutputs: 0 });
+    context.createMediaStreamSource(new MediaStream(stream.getAudioTracks())).connect(node);
+    await context.resume();
+    const result = await new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError")));
       const onError = (m) => reject(new Problem(m));
       youtubePlayer(id, holder, { onChange: () => {}, onError, controls: 0 }).then((p) => {
         if (signal.aborted) return p.close();
         player = p;
-        let heard = 0, since = null, last = p.time, moved = 0, offset = -Infinity, asked = performance.now(), closing = false;
-        const total = () => heard + (since === null ? 0 : (performance.now() - since) / 1000);
+        const left = [], right = [], halve = halver(), asked = performance.now();
+        let waiting = [], slow = null, taken = 0, offset = -Infinity, last = p.time, moved = -Infinity, moves = [], closing = false;
+        let known = { chords: [], enough: false }, looking = false, looked = 0;
+        const seconds = () => (taken / FULL) * (slow?.speed ?? 1);
+        const keep = (l, r) => {
+          // The player settles on its speed once it plays, and may not offer the one we asked for.
+          slow ??= { speed: p.speed, ...stretcher(p.speed, RATE) };
+          left.push(l); right.push(r);
+          taken += l.length;
+          const mono = new Float32Array(l.length);
+          for (let i = 0; i < l.length; i++) mono[i] = (l[i] + r[i]) / 2;
+          hearing.add(slow.push(halve(mono)));
+        };
+        // An advert or a pause to load holds the video's own clock still. Sound from such moments is left out, so the rest stays in step.
+        const live = (w) => moves.some((m) => m > w.at - 150 && m < w.at + 350);
         const finish = () => {
           if (closing) return;
-          if (total() < LEAST) return reject(new Problem("Too little of the video was heard. Let it play for at least 20 seconds."));
+          for (const w of waiting) if (live(w)) keep(w.l, w.r);
+          waiting = [];
+          if (seconds() < LEAST) return reject(new Problem("Too little of the video was heard. Let it play for at least 20 seconds."));
           closing = true;
-          recorder.onstop = () => resolve({ blob: new Blob(parts, { type }), offset: Math.round(offset * 100) / 100 });
-          recorder.stop();
+          resolve({ hearing, offset: Math.round(offset * 100) / 100, part: !p.ended && p.length - p.time > 15, sound: { left: joined(left), right: joined(right), speed: slow.speed } });
         };
+        node.port.onmessage = ({ data: [l, r] }) => { if (!closing) waiting.push({ at: performance.now(), l, r }); };
         ready(finish);
         stream.getAudioTracks()[0].addEventListener("ended", finish);
+        p.rate(speed);
         p.play();
         timer = setInterval(() => {
           const t = p.time, at = performance.now();
-          if (t !== last) { moved = at; last = t; }
-          // An advert or a pause to load holds the video's own clock still. Recording waits for it, so the sound stays in step.
+          if (t !== last) { moved = at; last = t; moves.push(at); while (moves[0] < at - 3000) moves.shift(); p.speed !== speed && !taken && p.rate(speed); }
           const running = p.running && t > 0 && at - moved < 900;
-          if (running && since === null) {
-            try { if (recorder.state === "inactive") recorder.start(); else recorder.resume(); } catch { return reject(new Problem("The tab's sound could not be recorded. Reload the page and try again.")); }
-            since = at;
-          } else if (!running && since !== null) { heard = total(); since = null; recorder.pause(); }
+          while (waiting.length && at - waiting[0].at > HOLD) {
+            const w = waiting.shift();
+            if (live(w)) keep(w.l, w.r);
+          }
           // The player reports its time a little late, never early, so the largest difference is the closest.
-          if (since !== null && total() < 15) offset = Math.max(offset, t - total());
-          if (p.ended || total() > LONGEST - 3) return finish();
-          if (recorder.state === "inactive" && at - asked > 90_000) return reject(new Problem("The video didn't start playing. Reload the page and try again."));
-          onStep(since === null ? "Waiting for the video to play" : "Listening to the video", p.length ? t / p.length : 0);
+          if (running && taken && seconds() < 20) offset = Math.max(offset, t - seconds() - (waiting.reduce((n, w) => n + w.l.length, 0) / FULL) * slow.speed);
+          if (p.ended || seconds() > LONGEST - 5) return finish();
+          if (!taken && at - asked > 90_000) return reject(new Problem("The video didn't start playing. Reload the page and try again."));
+          if (!looking && at - looked > 3000) {
+            looking = true;
+            hearing.sketch().then((s) => { if (s) known = { enough: known.enough, ...heardEnough(s.chords, s.upTo) }; }).catch(() => {}).finally(() => { looking = false; looked = performance.now(); });
+          }
+          onHeard({ ...known, seconds: seconds(), length: p.length, waiting: !running });
         }, 50);
       }, (e) => onError(e.message));
     });
+    finished = true;
+    return result;
   } finally {
     clearInterval(timer);
-    if (recorder.state !== "inactive") recorder.stop();
+    if (!finished) hearing.stop();
     stream.getTracks().forEach((t) => t.stop());
+    context.close().catch(() => {});
     player?.close();
   }
 }

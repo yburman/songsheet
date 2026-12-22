@@ -1,23 +1,23 @@
-// AI step: Whisper listens to the singing and notes when each word falls.
+// AI step: Whisper listens to the singing and notes when each word falls. For phones, and for languages Parakeet doesn't know.
 import { env, pipeline } from "@huggingface/transformers";
 import { setUp } from "./runtime.js";
 
 setUp(env.backends.onnx.wasm);
 env.allowLocalModels = false;
 env.useWasmCache = false; // it would load code from a blob, which our security policy forbids
-const MODEL = "onnx-community/whisper-base_timestamped", RATE = 16000;
+const RATE = 16000, SIZES = { "whisper-base": 75e6, "whisper-small": 245e6 };
 let speech = null;
 
 const jobs = {
-  load(_, progress) {
+  load({ kind }, progress) {
     const sizes = new Map();
-    speech ??= pipeline("automatic-speech-recognition", MODEL, {
+    speech ??= pipeline("automatic-speech-recognition", `onnx-community/${kind}_timestamped`, {
       dtype: "q8", device: "wasm",
       progress_callback: (p) => {
         if (p.status !== "progress" || !p.total) return;
         sizes.set(p.file, [p.loaded, p.total]);
         const all = [...sizes.values()];
-        progress(all.reduce((a, s) => a + s[0], 0) / Math.max(75e6, all.reduce((a, s) => a + s[1], 0)));
+        progress(all.reduce((a, s) => a + s[0], 0) / Math.max(SIZES[kind], all.reduce((a, s) => a + s[1], 0)));
       },
     });
     return speech.then(() => true);

@@ -1,7 +1,8 @@
-// Signal processing, not AI: tempo and beat times from how the sound's energy jumps.
+// Turns what the beat network heard into a steady count. The network is the AI part (see beatnet.js); this is ordinary code.
 import { eachFrame, hann } from "./fft.js";
 
 export const HOP = 256;
+const FPS = 50; // the network's own frames
 const toMel = (f) => (f < 1000 ? (3 * f) / 200 : 15 + (27 * Math.log(f / 1000)) / Math.log(6.4));
 const toHz = (m) => (m < 15 ? (200 * m) / 3 : 1000 * Math.exp((Math.log(6.4) * (m - 15)) / 27));
 
@@ -29,31 +30,6 @@ export function melDb(y, sr, { size, bands, low = 0, high = sr / 2, range, fromP
   const top = 10 * Math.log10(peak), ref = fromPeak ? top : 0;
   for (let i = 0; i < db.length; i++) db[i] = Math.max(10 * Math.log10(Math.max(db[i], 1e-10)), top - range) - ref;
   return { db, frames, bands };
-}
-
-function onsets(y, sr) {
-  const { db, frames, bands } = melDb(y, sr, { size: 2048, bands: 128, range: 80 }), env = new Float64Array(frames), rise = new Float64Array(bands);
-  const late = 2048 / (2 * HOP);
-  for (let t = 1; t + late < frames; t++) {
-    for (let m = 0; m < bands; m++) rise[m] = Math.max(0, db[t * bands + m] - db[(t - 1) * bands + m]);
-    rise.sort();
-    env[t + late] = (rise[bands / 2 - 1] + rise[bands / 2]) / 2;
-  }
-  return env;
-}
-
-/** The repeat rate that stands out most, leaning towards `guess` beats per minute. */
-function tempo(env, rate, guess) {
-  const lags = Math.min(Math.round(8 * rate), env.length - 1), mean = env.reduce((a, b) => a + b, 0) / env.length;
-  let best = [-Infinity, guess];
-  for (let lag = Math.floor((60 * rate) / 320); lag < lags; lag++) {
-    let v = 0;
-    for (let i = lag; i < env.length; i++) v += (env[i] - mean) * (env[i - lag] - mean);
-    const bpm = (60 * rate) / lag, near = Math.log2(bpm / guess);
-    v = Math.max(v, 0) * (0.5 + 0.5 * Math.cos((Math.PI * lag) / lags)) * Math.exp(-0.5 * near * near);
-    if (v > best[0]) best = [v, bpm];
-  }
-  return best[1];
 }
 
 /** Dynamic programming beat tracker (Ellis 2007): strong onsets, evenly spaced. */
@@ -92,56 +68,40 @@ export const median = (list) => { const s = Float64Array.from(list).sort(), h = 
 const stepOf = (beats) => median(beats.slice(1).map((b, i) => b - beats[i]));
 export const nearest = (beats, t) => { let k = 0; for (let i = 1; i < beats.length; i++) if (Math.abs(beats[i] - t) < Math.abs(beats[k] - t)) k = i; return k; };
 
-/** Even out jitter while following drift, and extend the grid to both ends of the song. */
-function smooth(beats, duration) {
-  const out = beats.map((_, i) => {
-    const lo = Math.max(0, i - 8), hi = Math.min(beats.length, i + 9), n = hi - lo, mx = (lo + hi - 1) / 2;
-    let my = 0, sxy = 0, sxx = 0;
-    for (let k = lo; k < hi; k++) my += beats[k] / n;
-    for (let k = lo; k < hi; k++) { sxy += (k - mx) * (beats[k] - my); sxx += (k - mx) ** 2; }
-    return my + (sxy / sxx) * (i - mx);
-  });
-  const step = stepOf(out);
-  for (let t = out[0] - step; t > -0.25 * step; t -= step) out.unshift(t);
-  for (let t = out.at(-1) + step; t < duration; t += step) out.push(t);
+const chance = (x) => 1 / (1 + Math.exp(-x));
+/** Moments, in seconds, where the network is more sure than not, and surer than just before and after. */
+function peaks(logits) {
+  const out = [];
+  for (let i = 0; i < logits.length; i++) {
+    if (logits[i] <= 0) continue;
+    let top = true;
+    for (let k = Math.max(0, i - 3); k <= i + 3 && top; k++) if (logits[k] > logits[i] || (logits[k] === logits[i] && k < i)) top = false;
+    if (top) out.push(i / FPS);
+  }
   return out;
 }
 
-/** How well a grid fits the onsets, ordinary tempos and the chord changes. */
-function fit(env, mean, rate, beats, step, changes) {
-  let pulse = 0;
-  for (const b of beats) { const i = Math.min(env.length - 2, Math.max(1, Math.floor(b * rate))); pulse += Math.max(env[i - 1], env[i], env[i + 1]) / mean; }
-  let score = 0.12 * Math.min(pulse / beats.length, 5) - 0.35 * Math.abs(Math.log2(60 / step / 105));
-  if (changes.length >= 4) {
-    const at = changes.map((c) => nearest(beats, c)), ones = [0, 0, 0, 0];
-    at.forEach((i) => ones[i % 4]++);
-    const off = changes.reduce((a, c, i) => a + Math.abs(beats[at[i]] - c), 0) / changes.length / step;
-    // Chords usually last a whole bar, which settles half against double time.
-    const lasts = Math.max(median(changes.slice(1).map((c, i) => c - changes[i])) / step, 0.25);
-    score += 6 * (0.25 - off) + Math.max(...ones) / changes.length - 0.5 * Math.min(2, Math.abs(Math.log2(lasts / 4)));
+/**
+ * Turns the network's opinion of every moment into one steady count: { bpm, beats, meter, phase }, where `phase` is the first "one".
+ * The bars settle the tempo, because on slow songs the notes between beats can look like beats.
+ */
+export function countBeats({ beat, downbeat }, duration) {
+  const seen = peaks(beat), bars = peaks(downbeat);
+  if (seen.length < 8) return { bpm: 100, beats: Array.from({ length: Math.ceil(duration / 0.6) }, (_, i) => i * 0.6), meter: 4, phase: 0 };
+  let step = stepOf(seen), meter = 4;
+  if (bars.length >= 4) {
+    const bar = stepOf(bars), sizes = [2, 3, 4, 6, 8], off = sizes.map((n) => Math.abs(Math.log2(bar / n / step))), n = sizes[off.indexOf(Math.min(...off))];
+    if (Math.min(...off) < 0.12) { meter = n === 8 ? 4 : n; step = bar / meter; }
   }
-  return score;
-}
-
-/** Beat trackers often lock on to a multiple of the tempo, so several grids compete. */
-export function trackBeats(y, sr, changes = []) {
-  const duration = y.length / sr, rate = sr / HOP, env = onsets(y, sr), mean = env.reduce((a, b) => a + b, 0) / env.length;
-  const tried = [], seen = new Set();
-  let best = null;
-  if (mean > 0) for (const guess of [72, 88, 104, 120, 138, 156]) {
-    const start = tempo(env, rate, guess);
-    if (seen.has(start)) continue;
-    seen.add(start);
-    const raw = follow(env, rate, start);
-    if (raw.length < 8) continue;
-    const found = smooth(raw, duration), twice = found.flatMap((b, i) => (i + 1 < found.length ? [b, (b + found[i + 1]) / 2] : [b]));
-    for (const beats of [found, twice, found.filter((_, i) => i % 2 === 0), found.filter((_, i) => i % 2)]) {
-      const step = stepOf(beats);
-      if (!(60 / step >= 58 && 60 / step <= 172) || tried.some(([s, b]) => Math.abs(s - step) < 0.005 && Math.abs(b - beats[0]) < 0.03)) continue;
-      tried.push([step, beats[0]]);
-      const score = fit(env, mean, rate, beats, step, changes);
-      if (!best || score > best.score) best = { score, bpm: 60 / step, beats };
-    }
-  }
-  return best ? { bpm: best.bpm, beats: best.beats } : { bpm: 100, beats: Array.from({ length: Math.ceil(duration / 0.6) }, (_, i) => i * 0.6) };
+  if (meter === 2) meter = 4;
+  let beats = follow(Float64Array.from(beat, chance), FPS, 60 / step, 400);
+  if (beats.length < 8) beats = seen;
+  // Move each beat to the moment the network named, if there is one close by.
+  beats = beats.map((t) => { const p = seen[nearest(seen, t)]; return Math.abs(p - t) < 0.12 * step ? p : t; });
+  beats = beats.map((t, i) => (i > 1 && i < beats.length - 2 ? (beats[i - 2] + beats[i - 1] + beats[i + 1] + beats[i + 2] + 2 * t) / 6 : t));
+  while (beats[0] - step > -0.25 * step) beats.unshift(Math.max(0, beats[0] - step));
+  while (beats.at(-1) + step < duration) beats.push(beats.at(-1) + step);
+  const ones = Array(meter).fill(0);
+  beats.forEach((t, i) => { const at = Math.round(t * FPS); ones[i % meter] += Math.max(...[-2, -1, 0, 1, 2].map((d) => chance(downbeat[at + d] ?? -9))); });
+  return { bpm: 60 / stepOf(beats), beats, meter, phase: ones.indexOf(Math.max(...ones)) };
 }

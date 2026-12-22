@@ -40,7 +40,7 @@ export async function youtubePlayer(id, holder, { onChange, onError, controls = 
   });
   return {
     play: () => player.playVideo(), pause: () => player.pauseVideo(),
-    get time() { return player.getCurrentTime() || 0; }, get length() { return player.getDuration() || 0; }, get running() { return player.getPlayerState() === 1; }, get ended() { return player.getPlayerState() === 0; },
+    get time() { return player.getCurrentTime() || 0; }, get length() { return player.getDuration() || 0; }, get speed() { return player.getPlaybackRate?.() || 1; }, get running() { return player.getPlayerState() === 1; }, get ended() { return player.getPlayerState() === 0; },
     get paused() { return ![1, 3].includes(player.getPlayerState()); },
     seek: (t) => player.seekTo(t, true), rate: (r) => player.setPlaybackRate(r),
     close: () => { player.destroy(); holder.replaceChildren(); },
@@ -57,5 +57,29 @@ export function silentPlayer(duration, { onChange }) {
     get time() { return time(); }, get paused() { return since === null || time() >= duration; },
     seek: (t) => move(t, since !== null), rate: (r) => { from = time(); if (since !== null) since = performance.now(); speed = r; },
     close: () => { since = null; },
+  };
+}
+
+/**
+ * Players report their time in steps, and YouTube's arrives late and uneven. This fills in the moments between,
+ * and eases small differences away, so whatever follows the music moves evenly.
+ */
+export function steady(player) {
+  let base = 0, since = performance.now(), last = -1, pace = 1;
+  return {
+    get time() {
+      const at = performance.now(), told = player.time;
+      if (player.paused) { base = told; since = at; last = told; return told; }
+      let t = base + ((at - since) / 1000) * pace;
+      if (told !== last) {
+        const off = told - t;
+        t += Math.abs(off) > 0.35 ? off : off * 0.08;
+        last = told;
+        base = t; since = at;
+      } else if (at - since > 700) return base + 0.7 * pace; // the player has stopped to load
+      return t;
+    },
+    rate: (r) => { base += ((performance.now() - since) / 1000) * pace; since = performance.now(); pace = r; },
+    jump: () => { last = -1; base = -9; },
   };
 }

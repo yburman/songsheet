@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decode, findKey, probabilities, snap } from "../src/analysis/chords.js";
+import { decode, findKey, pieceAt, snap } from "../src/analysis/chords.js";
 import { align, parseLyrics, toLines } from "../src/analysis/lyrics.js";
 import { buildSheet } from "../src/analysis/sheet.js";
-import { trackBeats } from "../src/analysis/beats.js";
+import { heardEnough } from "../src/analysis/enough.js";
+import { stretcher } from "../src/analysis/stretch.js";
+import { arrangeTab } from "../src/tab/arrange.js";
+import { countBeats } from "../src/analysis/beats.js";
 import { strumming } from "../src/analysis/strumming.js";
 
 const said = (text, t, step = 0.5) => text.split(" ").map((w, i) => ({ w, t: t + i * step, e: t + (i + 1) * step }));
@@ -17,13 +20,56 @@ test("decode keeps steady chords and ignores a one-frame blip", () => {
   }
   assert.deepEqual(decode(p, frames).map((s) => s.chord && s.chord.root + s.chord.q), [null, "0", "7"].slice(decode(p, frames)[0].chord ? 1 : 0));
 });
-test("pieces cover every frame once", async () => {
+test("pieces cover every frame once", () => {
   for (const frames of [5, 800, 801, 2345]) {
-    const data = new Float32Array(frames * 252);
-    for (let t = 0; t < frames; t++) data[t * 252] = t + 1;
-    const out = await probabilities({ data, frames }, async (d, n) => Float32Array.from({ length: n * 100 }, (_, i) => d[Math.floor(i / 100) * 252]));
-    for (let t = 0; t < frames; t++) assert.equal(out[t * 100], t + 1);
+    let next = 0;
+    for (let k = 0; ; k++) {
+      const { lo, from, hi } = pieceAt(k, frames);
+      assert.equal(from, next); assert.ok(lo <= from && hi - lo <= 800);
+      // The next piece starts before this one ends, and replaces its last, less certain answers.
+      if (hi === frames) { next = hi; break; }
+      next = pieceAt(k + 1, frames).from; assert.ok(next < hi);
+    }
+    assert.equal(next, frames);
   }
+});
+/** What the beat network would say about beats at these times. */
+const opinion = (times, bars, seconds, fps = 50) => {
+  const say = (list) => { const x = new Float32Array(seconds * fps).fill(-6); for (const t of list) x[Math.round(t * fps)] = 3; return x; };
+  return { beat: say(times), downbeat: say(bars) };
+};
+test("bars settle the tempo when notes between beats look like beats", () => {
+  const step = 60 / 67, beats = Array.from({ length: 80 }, (_, i) => 1.3 + i * step);
+  const extra = beats.flatMap((t, i) => (i % 5 < 2 ? [t, t + step / 2] : [t]));
+  const got = countBeats(opinion(extra, beats.filter((_, i) => i % 4 === 0), 75), 75);
+  assert.ok(Math.abs(got.bpm - 67) < 1.5, `tempo ${got.bpm}`);
+  assert.equal(got.meter, 4);
+  assert.ok(Math.abs((got.beats[got.phase] - 1.3 + 4 * step) % (4 * step)) < 0.08 || Math.abs((got.beats[got.phase] - 1.3) % (4 * step)) < 0.08);
+  assert.equal(countBeats(opinion([], [], 6), 6).bpm, 100);
+});
+test("heard enough only once nothing new turns up", () => {
+  const C = { root: 0, q: "" }, G = { root: 7, q: "" }, F = { root: 5, q: "maj7" };
+  const loop = Array.from({ length: 40 }, (_, i) => ({ start: i * 3, chord: i % 2 ? G : C }));
+  assert.ok(!heardEnough(loop.slice(0, 15), 45).enough);
+  assert.ok(heardEnough(loop.slice(0, 25), 75).enough);
+  const late = [...loop.slice(0, 24), { start: 72, chord: F }];
+  assert.ok(!heardEnough(late, 76).enough);
+  assert.deepEqual(heardEnough(late, 76).chords.map((c) => c.root), [0, 7, 5]);
+});
+test("slowing sound down keeps its pitch and doubles its length", () => {
+  const sr = 22050, tone = (n) => Float32Array.from({ length: n }, (_, i) => Math.sin((2 * Math.PI * 220 * i) / sr)), s = stretcher(2, sr), out = [];
+  const x = tone(sr * 2); for (let i = 0; i < x.length; i += 1000) out.push(...s.push(x.subarray(i, i + 1000)));
+  assert.ok(Math.abs(out.length - sr * 4) < sr * 0.15);
+  let ups = 0; for (let i = sr; i < 3 * sr; i++) if (out[i - 1] < 0 && out[i] >= 0) ups++;
+  assert.ok(Math.abs(ups / 2 - 220) < 2, `pitch ${ups / 2}`);
+});
+test("a tab arranged from the chords", () => {
+  const chart = { beats: Array.from({ length: 17 }, (_, i) => i), meter: 4, phase: 0, strum: null, key: { tonic: 0, minor: false }, chords: [{ start: 0, end: 8, root: 0, q: "", bass: 0 }, { start: 8, end: 16, root: 9, q: "m", bass: 9 }] };
+  const frets = [[-1, 3, 2, 0, 1, 0], [-1, 0, 2, 2, 1, 0]], { text, picked, from } = arrangeTab(chart, (i) => frets[i], (i) => ["C", "Am"][i]);
+  assert.ok(picked); assert.equal(from, 0);
+  assert.match(text, /^ *C +Am/); assert.match(text, /\nA\|3-/);
+  const strum = { meter: 4, phase: 0, slots: [..."D-DU-UDU"].map((c, i) => ({ hit: c !== "-", dir: i % 2 ? "U" : "D" })) };
+  assert.ok(!arrangeTab({ ...chart, strum }, (i) => frets[i], () => "C").picked);
 });
 test("snap and key", () => {
   const C = { root: 0, q: "", bass: 0 }, G = { root: 7, q: "", bass: 7 };
@@ -70,8 +116,7 @@ test("tempo and strumming from clicks at a known pattern", () => {
     const at = Math.round((0.5 + (bar * 4 + i / 2) * beat) * sr);
     for (let n = 0; n < 9000; n++) for (const f of [196, 247, 294, 392]) y[at + n] += (Math.sin((2 * Math.PI * f * n) / sr) * Math.exp(-n / 2500) * (i ? 0.7 : 1)) / 4;
   }
-  const changes = Array.from({ length: 16 }, (_, b) => 0.5 + b * 4 * beat), { bpm: got, beats } = trackBeats(y, sr, changes);
+  const times = Array.from({ length: 64 }, (_, i) => 0.5 + i * beat), count = countBeats(opinion(times, times.filter((_, i) => i % 4 === 0), 42), 42), got = count.bpm;
   assert.ok(Math.abs(got - bpm) < 1.5, `tempo ${got}`);
-  assert.equal(strumming(y, sr, beats, changes).slots.map((s) => (s.hit ? s.dir : "-")).join(""), pattern);
-  assert.equal(trackBeats(new Float32Array(sr * 6), sr).bpm, 100);
+  assert.equal(strumming(y, sr, count).slots.map((s) => (s.hit ? s.dir : "-")).join(""), pattern);
 });

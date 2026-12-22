@@ -2,7 +2,7 @@
 import wasm from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
 import loader from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url";
 
-const CHORD_MODEL = `${import.meta.env.BASE_URL}models/chords-v1.onnx`;
+const own = (name) => `${import.meta.env.BASE_URL}models/${name}`;
 
 async function bytes(url) {
   const r = await fetch(url);
@@ -11,8 +11,8 @@ async function bytes(url) {
 }
 /** Fetched once and handed to every worker, so they don't all download the same files. */
 export async function musicFiles() {
-  const [engine, model] = await Promise.all([bytes(wasm), bytes(CHORD_MODEL)]);
-  return { engine, model };
+  const [engine, model, beats, mel] = await Promise.all([bytes(wasm), bytes(own("chords-v1.onnx")), bytes(own("beats-v1.onnx")), bytes(own("beats-mel.json"))]);
+  return { engine, model, beats, filters: JSON.parse(new TextDecoder().decode(mel)) };
 }
 
 export function setUp(settings, engine) {
