@@ -6,6 +6,7 @@ import { chordName, easiestCapo, keyName, same, shape, speller, voicings } from 
 import { diagram } from "./diagram.js";
 import { $, boxOpen, button, clock, closeBox, done, el, field, openBox, sureButton, svg } from "./dom.js";
 import { filePlayer, silentPlayer, youtubePlayer } from "./players.js";
+import { sendBox } from "./send.js";
 import { pluckChord } from "./sound.js";
 
 let song = null, chart = null, sheet = [], view = null;
@@ -236,6 +237,7 @@ function editBox() {
 $("capo").onclick = capoBox;
 $("key").onclick = keyBox;
 $("edit").onclick = editBox;
+$("send").onclick = () => sendBox({ ...song, chart: { ...chart, view: { ...view } } });
 $("simple").onclick = () => change({ simple: true });
 $("full").onclick = () => change({ simple: false });
 $("back").onclick = () => (location.hash = "");

@@ -4,13 +4,14 @@ import { align, parseLyrics } from "./analysis/lyrics.js";
 import { buildSheet } from "./analysis/sheet.js";
 
 export const LONGEST_LYRICS = 12000;
-const round = (x) => Math.round(x * 1000) / 1000;
+// The same steps a sent song is stored in (see share.js), so it is laid out identically on every device.
+const to = (step) => (x) => Math.round(x * step) / step, round = to(100), word = to(50), length = to(20);
 
 export function makeChart(heard, lyrics = "") {
   return {
-    ...heard, duration: round(heard.duration), beats: heard.beats.map(round),
+    ...heard, duration: round(heard.duration), bpm: round(heard.bpm), beats: heard.beats.map(round),
     chords: heard.chords.map((c) => ({ ...c, start: round(c.start), end: round(c.end) })),
-    heard: heard.heard.map((w) => ({ w: w.w, t: round(w.t), e: round(w.e) })),
+    heard: heard.heard.map((w) => ({ w: w.w, t: word(w.t), e: round(word(w.t) + length(w.e - w.t)) })),
     lyrics: lyrics.slice(0, LONGEST_LYRICS), offset: 0, view: { capo: 0, shift: 0, simple: false },
   };
 }

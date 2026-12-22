@@ -2,6 +2,7 @@
 import { analyze, Problem } from "./analysis/index.js";
 import { LONGEST_LYRICS, makeChart } from "./chart.js";
 import * as library from "./data/library.js";
+import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
 import { keyName } from "./theory.js";
 import { $, closeBox, el, button, sureButton } from "./ui/dom.js";
@@ -57,6 +58,8 @@ for (const e of ["dragover", "dragleave", "drop"]) {
   });
 }
 $("link").oninput = async () => {
+  const sent = $("link").value.split("#")[1] || "";
+  if (isSent(sent)) { $("link").value = ""; location.hash = sent; return; } // a sent song, pasted instead of opened
   const id = videoId($("link").value);
   $("link-help").textContent = "";
   if (!id) return;
@@ -120,9 +123,26 @@ addEventListener("beforeunload", (e) => { if (work) e.preventDefault(); });
 
 /* ---------- Pages ---------- */
 
+/** A song sent from another device, all at once or one code at a time. */
+async function takeIn(hash) {
+  let next = "";
+  try {
+    const { song, missing, total } = await receive(hash, localStorage);
+    if (song) { await library.save(song); next = song.id; }
+    else {
+      $("arriving").textContent = `Got ${total - missing.length} of ${total} codes. Now scan code ${missing[0]} on the other device.`;
+      $("arriving").hidden = false;
+    }
+  } catch (e) { fail(e instanceof BadLink || /device|storage/.test(e.message) ? e.message : "That song could not be opened here. Update this browser and try again."); }
+  history.replaceState(null, "", `#${next}`);
+  return route();
+}
+
 async function route() {
   const id = location.hash.slice(1);
   closeBox();
+  if (isSent(id)) return takeIn(id);
+  if (id) $("arriving").hidden = true;
   if (id && id !== "about") {
     try { return await openSong(id); } catch (e) { fail(e.message); return location.replace("#"); }
   }
@@ -133,5 +153,5 @@ async function route() {
   window.scrollTo(0, 0);
   if (!id) await drawLibrary().catch((e) => fail(e.message));
 }
-addEventListener("hashchange", () => { if (location.hash.length > 1) fail(""); route(); });
+addEventListener("hashchange", () => { if (location.hash.length > 1 && !isSent(location.hash.slice(1))) fail(""); route(); });
 route();
