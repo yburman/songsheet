@@ -73,8 +73,8 @@
     <progress id="bar" max="1" value="0" aria-label="Progress"></progress>
     <p id="step"></p>
     <p id="so-far" aria-label="Chords so far"></p>
-    <div id="ready" role="status" hidden><h2>Ready, that's enough to go on</h2><p>The last half minute brought no new chords. Open the song with what was heard, or let it carry on: it opens by itself at the end, with all the words.</p>
-      <button id="enough" class="primary" type="button">Open the song now</button><button id="on" class="plain" type="button">Keep listening to the end</button></div>
+    <div id="ready" role="status" hidden><h2>The chords are in</h2><p>Still listening, so no words are missed. The song opens by itself at the end.</p>
+      <button id="enough" class="plain" type="button">Open it now without the rest</button></div>
     <p id="patience" class="hint" style="padding:0">Keep this page open. Your device does the listening.</p>
     <button id="cancel" class="plain" type="button">Cancel</button>
   </section>
@@ -124,7 +124,7 @@
   <h2>What is an estimate</h2>
   <ul><li><b>Strumming.</b> The hits are measured, then averaged into one pattern for the whole song. Whether each is a down or an up stroke is not heard. It follows the usual habit of a hand that keeps swinging: down on the beat, up in between. Drums can add hits the guitar doesn't play.</li></ul>
   <h2>YouTube</h2>
-  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. For the sound, the song's page plays the video in YouTube's own player, and the words and chords follow it. YouTube asks for that player to stay in view and at least 200 pixels wide and tall, so it can't be hidden or made smaller. <b>Listen to this video</b> hears the sound your tab is playing, with your permission each time, and discards it once the song is worked out. It plays at double speed to save time, and tells you when the chords have stopped bringing anything new. YouTube's terms limit copying, so use it only for your own practice. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to its player.</p>
+  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. For the sound, the song's page plays the video in YouTube's own player, and the words and chords follow it. YouTube asks for that player to stay in view and at least 200 pixels wide and tall, so it can't be hidden or made smaller. <b>Listen to this video</b> hears the sound your tab is playing, with your permission each time, and discards it once the song is worked out. It listens to the end so that no words are missed, then opens the song by itself. For an instrumental it stops as soon as the chords bring nothing new. YouTube's terms limit copying, so use it only for your own practice. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to its player.</p>
   <h2>Your data</h2>
   <ul>
     <li>Recordings stay on your device and are never uploaded.</li>
@@ -194,6 +194,7 @@
     </div>
   </footer>
 </div>
+<p id="finished" role="status" hidden><b>Finished</b> <span id="finished-about"></span></p>
 <dialog id="box"></dialog>
 <script type="module" src="/src/main.js"></script>
 </body>

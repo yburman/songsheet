@@ -130,7 +130,7 @@ function offerListening(id) {
   const can = !!id && canListen();
   $("listen").hidden = !id;
   $("listen-now").hidden = $("fast-line").hidden = !can;
-  $("listen-help").textContent = can ? "Plays the video here and works out the chords, words, rhythm and tab while it runs. It tells you when it has heard enough. Choose Share when your browser asks. The sound is not kept."
+  $("listen-help").textContent = can ? "Plays the video here and works out the chords, words, rhythm and tab while it runs. The song opens by itself when it's finished. Choose Share when your browser asks. The sound is not kept."
     : "To have AI listen to a video, open this page in Chrome or Edge on a computer.";
   $("sung").hidden = !can && !picked.file;
 }
@@ -207,7 +207,7 @@ form.onsubmit = async (e) => {
     let video = null;
     if (shared) {
       $("watch").hidden = false;
-      video = await listen(await shared, youtube, $("watch-screen"), { speed: $("fast").checked ? 2 : 1, language, signal: mine.signal, onHeard, ready: (finish) => { $("enough").onclick = finish; } });
+      video = await listen(await shared, youtube, $("watch-screen"), { speed: $("fast").checked ? 2 : 1, language, chordsOnly: !language && !lyrics.trim(), signal: mine.signal, onHeard, ready: (finish) => { $("enough").onclick = finish; } });
       $("watch").hidden = $("ready").hidden = true;
       document.title = "Working out the song…";
     }
@@ -229,6 +229,7 @@ form.onsubmit = async (e) => {
     if (canSeparate() && tab?.source !== "pasted") findGuitar(song.id, video?.sound ?? added);
     navigator.storage?.persist?.();
     clearForm();
+    finished = song.id;
     location.hash = song.id;
   } catch (err) {
     if (err.name !== "AbortError" && !mine.signal.aborted) {
@@ -244,17 +245,14 @@ form.onsubmit = async (e) => {
     busy(false);
   }
 };
-/** While a video plays: how far it is, the chords so far, and word when they are enough. */
-let said = false;
+/** While a video plays: how far it is, the chords so far, and word when only the lyrics are still coming. */
 function onHeard({ seconds, length, chords, enough, waiting }) {
   $("bar").value = length ? seconds / length : 0;
   $("step").textContent = waiting ? "Waiting for the video to play" : `Heard ${clock(seconds)}${length ? ` of ${clock(length)}` : ""}`;
-  document.title = enough ? "✓ Heard enough" : waiting ? "Waiting for the video" : `Listening ${clock(seconds)}`; // seen from other tabs
+  document.title = waiting ? "Waiting for the video" : `Listening ${clock(seconds)}`; // seen from other tabs
   $("so-far").textContent = chords.map((c) => chordName(c)).join("  ");
-  if (seconds < 3) said = false;
-  if (enough && !said) { said = true; $("ready").hidden = false; $("enough").focus({ preventScroll: true }); }
+  $("ready").hidden = !enough;
 }
-$("on").onclick = () => { $("ready").hidden = true; };
 $("cancel").onclick = () => work?.abort();
 addEventListener("beforeunload", (e) => { if (work) e.preventDefault(); });
 
@@ -275,6 +273,24 @@ async function takeIn(hash) {
   return route();
 }
 
+/** The song that was just listened to, until its page has said so. */
+let finished = null;
+function sayFinished({ title, chart }) {
+  $("finished-about").textContent = chart.part ? `Heard the first ${clock(chart.duration)}.` : chart.heard.length ? "The whole song was heard, words included." : "The whole song was heard.";
+  $("finished").hidden = false;
+  // Seen from another tab, the title is the only sign. The message waits until someone is there to read it.
+  const name = document.title;
+  const seen = () => {
+    if (document.hidden) return;
+    document.removeEventListener("visibilitychange", seen);
+    if (document.title.startsWith("✓")) document.title = name;
+    setTimeout(() => { $("finished").hidden = true; }, 6000);
+  };
+  if (document.hidden) document.title = `✓ Ready: ${title}`;
+  document.addEventListener("visibilitychange", seen);
+  seen();
+}
+
 async function route() {
   const id = location.hash.slice(1);
   closeBox();
@@ -286,7 +302,12 @@ async function route() {
   }
   if (id) $("arriving").hidden = true;
   if (id && id !== "about") {
-    try { return await openSong(id, { addRecording, forget }); } catch (e) { fail(e.message); return location.replace("#"); }
+    try {
+      await openSong(id, { addRecording, forget });
+      if (finished === id) sayFinished(await library.get(id));
+      finished = null;
+      return;
+    } catch (e) { fail(e.message); return location.replace("#"); }
   }
   closeSong();
   document.title = id ? "How Lyricord works" : TITLE;
