@@ -1,7 +1,7 @@
 // The guitar on the first page can be strummed: move the mouse across its strings, or drag a finger over them.
-import { pluckString, wake } from "./sound.js";
+import { pluckHarp, wake } from "./sound.js";
 
-const FRETS = [3, 2, 0, 0, 0, 3]; // an open G chord
+const NOTES = [67, 71, 74, 76, 79, 83]; // G B D E G B, high up: a bright G6 chord
 const LEFT = 118, LENGTH = 982; // the strings in the drawing, from bridge to nut
 const NEAR = 4;
 
@@ -23,7 +23,7 @@ export function crossed(from, to) {
 /** The string right under a point, or -1. */
 export function under({ along, down }) {
   if (along < 0 || along > 1) return -1;
-  return FRETS.findIndex((_, s) => Math.abs(down - height(s, along)) <= NEAR);
+  return NOTES.findIndex((_, s) => Math.abs(down - height(s, along)) <= NEAR);
 }
 
 export function startStrumming(hero) {
@@ -42,7 +42,7 @@ export function startStrumming(hero) {
     if (now - last[s] < 60) return;
     last[s] = now;
     // Browsers keep a page silent until it is clicked or touched. A first touch is heard when the finger lifts.
-    if (touch || navigator.userActivation?.hasBeenActive !== false) pluckString(s, FRETS[s]);
+    if (touch || navigator.userActivation?.hasBeenActive !== false) pluckHarp(NOTES[s]);
     if (!still.matches) strings[s].animate({ transform: [0, 3, -2.4, 1.8, -1.2, 0.6, 0].map((y) => `translateY(${y}px)`) }, 380);
   }
 
