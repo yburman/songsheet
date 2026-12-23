@@ -3,6 +3,7 @@ const OPEN = [40, 45, 50, 55, 59, 64];
 let ctx = null;
 const cache = new Map();
 let ringing = [];
+let held = 0;
 
 function string(midi) {
   if (cache.has(midi)) return cache.get(midi);
@@ -33,3 +34,23 @@ export function pluckChord(frets, capo = 0, up = false, level = 1) {
     ringing.push(gain);
   });
 }
+
+const single = new Map();
+/** One string on its own. While the browser still holds sound back, strings wait in line and are heard as a strum after `wake`. */
+export function pluckString(s, fret, level = 0.6) {
+  ctx ??= new AudioContext();
+  const waiting = ctx.state !== "running";
+  if (waiting) ctx.resume();
+  const now = ctx.currentTime + (waiting ? 0.02 + 0.03 * held++ : 0.002);
+  if (!waiting) held = 0;
+  single.get(s)?.gain.setTargetAtTime(0, now, 0.01);
+  const src = ctx.createBufferSource(), gain = ctx.createGain();
+  src.buffer = string(OPEN[s] + fret);
+  gain.gain.value = 0.3 * level;
+  src.connect(gain).connect(ctx.destination);
+  src.start(now);
+  single.set(s, gain);
+}
+
+/** Ask the browser to let sound through. Only works from a click or the end of a touch. */
+export function wake() { if (ctx && ctx.state !== "running") ctx.resume(); }

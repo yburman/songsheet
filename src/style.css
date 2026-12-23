@@ -22,9 +22,10 @@ nav a:hover, nav button:hover { color: var(--text); }
 .hero { --side: max(1.25rem, calc(50vw - 34rem)); position: relative; overflow: hidden; background: linear-gradient(#1f5a61, #17454c); padding: 1rem var(--side) 5.5rem; }
 .hero > :not(.guitar) { position: relative; }
 .how { display: inline-block; color: var(--text); font-weight: 600; line-height: 44px; text-underline-offset: 4px; }
-#home h1 { font-size: clamp(3rem, 7vw, 5rem); letter-spacing: -.02em; line-height: 1; margin-top: 2.25rem; }
+#home h1 { font-size: clamp(3rem, 7vw, 5rem); letter-spacing: -.02em; line-height: 1; margin-top: 2.25rem; width: fit-content; }
 .lede { color: #d8e6e6; font-size: 1.1875rem; margin-top: .9rem; max-width: 24rem; text-wrap: balance; }
-.guitar { position: absolute; width: 68rem; left: max(48%, 31rem); top: -3.5rem; transform: rotate(-7deg); transform-origin: 20% 50%; stroke: none; stroke-linecap: butt; }
+.guitar { position: absolute; width: 68rem; left: max(48%, 31rem); top: -3.5rem; transform: rotate(-7deg); transform-origin: 20% 50%; stroke: none; stroke-linecap: butt; -webkit-user-select: none; user-select: none; }
+.reach { cursor: pointer; }
 .desk { position: relative; display: grid; gap: 2.5rem; max-width: 70.5rem; margin: -3.5rem auto 0; padding: 0 1.25rem 4rem; }
 .desk > * { min-width: 0; }
 .adding { background: var(--panel); border-radius: 20px; padding: 1.5rem; box-shadow: 0 12px 32px #06151866; }

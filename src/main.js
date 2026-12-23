@@ -14,6 +14,7 @@ import { canListen, listen, shareTab } from "./ui/listen.js";
 import { accept, startOnline } from "./ui/online.js";
 import { dropGuitar, findGuitar } from "./ui/guitar.js";
 import { closeSong, openSong } from "./ui/song.js";
+import { startStrumming } from "./ui/strum.js";
 import "@fontsource-variable/figtree/wght.css";
 import "@fontsource/young-serif/400.css";
 import "./style.css";
@@ -296,4 +297,5 @@ async function route() {
 }
 addEventListener("hashchange", () => { if (location.hash.length > 1 && !isSent(location.hash.slice(1))) fail(""); route(); });
 route();
+startStrumming(document.querySelector(".hero"));
 startOnline(library.changes, async () => { if (!$("home").hidden) await drawLibrary(); });
