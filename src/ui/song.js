@@ -9,7 +9,7 @@ import { chordName, easiestCapo, keyName, same, shape, speller, voicings } from 
 import { diagram } from "./diagram.js";
 import { $, boxOpen, button, clock, closeBox, done, el, field, openBox, sureButton, svg } from "./dom.js";
 import { findGuitar, news, state as guitar } from "./guitar.js";
-import { filePlayer, silentPlayer, steady, youtubePlayer } from "./players.js";
+import { filePlayer, silentPlayer, steady } from "./players.js";
 import { sendBox } from "./send.js";
 import { pluckChord } from "./sound.js";
 import { drawTab, playLine, tabBox } from "./tab.js";
@@ -41,12 +41,13 @@ export async function openSong(id, { addRecording, forget }) {
   head();
   relay();
   tab("chords");
-  usePlayer(audio ? "file" : song.youtube ? "video" : "silent");
+  usePlayer(audio ? "file" : "silent");
   window.scrollTo(0, 0);
 }
 
 export function closeSong() {
   opened++;
+  stage(false);
   preview.stop();
   saveNow();
   player?.close();
@@ -81,7 +82,7 @@ function head() {
   $("seek").value = 0;
 }
 
-function note(text) { $("note").textContent = text; $("note").hidden = !text; }
+function note(text, act) { $("note").replaceChildren(text, ...(act ? [" ", act] : [])); $("note").hidden = !text; }
 
 /** Work out the rows again after the lyrics change. */
 function relay() {
@@ -90,15 +91,16 @@ function relay() {
   drawOrigin();
   note(timing === "none" ? (chart.wordsFailed ? "The lyrics model could not be loaded, so here are the chords in order. You can paste the lyrics instead."
       : "No words were heard in this song, so here are the chords in order. You can paste the lyrics.")
-    : timing === "hand" ? (chart.lyrics.trim() ? "Which word each chord sits on is a guess. Verses and choruses are matched to the chart, and chords are spread out evenly." : "The database has no lyrics. Press Edit to paste them.")
+    : timing === "hand" ? (chart.lyrics.trim() ? "Which word each chord sits on is a guess. Verses and choruses are matched to the chart, and chords are spread out evenly." : "The database has no lyrics.")
     : timing === "rough" ? "These lyrics could not be matched to the singing, so chords may sit over the wrong words."
-      : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "");
+      : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "", timing === "hand" && !chart.lyrics.trim() && button("inline", "Paste them", editBox));
   render();
 }
 
 /** Says where the chords came from, and how far to trust them. */
 function drawOrigin() {
-  const { book } = chart, timed = isTimed(chart), kids = [];
+  const { book } = chart, timed = isTimed(chart), kids = [], more = [];
+  const was = $("origin").querySelector("details")?.open;
   if (!hasChords(chart)) return $("origin").replaceChildren();
   if (!timed) {
     kids.push(el("b", "", "From the chord database, not verified."), ` Written by people for “${book.title}” by ${book.artist}. ${book.checked ? "Its key matches the real recording, so it is probably the right song, but single chords can be wrong." : "Its key doesn't match the real recording, so it may be written for a capo, or belong to another song."}`);
@@ -112,11 +114,13 @@ function drawOrigin() {
       }));
     }
   } else {
-    if (chart.part) kids.push(`Only the first ${clock(chart.duration)} of this song was heard. Add it again and keep listening to get the rest. `);
+    if (chart.part) more.push(` Listening stopped at ${clock(chart.duration)}. If the song goes on after that, add it again and let it play to the end.`);
   }
   if (timed && book?.agree) kids.push(el("b", "", "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);
   else if (timed) kids.push(el("b", "", "Heard by AI, so expect some mistakes."), book ? " The chord database has a chart under this name, but it doesn't fit your recording, so it wasn't used." : "");
-  $("origin").replaceChildren(...kids);
+  const box = el("details", "", el("summary", "", kids.shift().textContent.replace(/\.$/, "")), el("p", "", ...kids, ...more));
+  box.open = !!was;
+  $("origin").replaceChildren(box);
 }
 
 const bend = () => view.capo - view.shift; // how far shapes sit below the recorded chords
@@ -172,10 +176,13 @@ function arrange() {
   $("tools").hidden = show === "tab";
   $("player").classList.toggle("both", show === "both");
   $("pane-tab").scrollTop = 0;
-  for (const [n, e] of [["head", "header"], ["foot", "footer"]]) $("player").style.setProperty(`--${n}`, `${document.querySelector(`#player ${e}`).offsetHeight}px`);
+  measure();
   drawTab(tab, view.capo || view.shift);
   drawGuitar();
 }
+/** Tells the tab's own pane how much room the bars above and below leave. */
+function measure() { for (const [n, e] of [["head", "header"], ["foot", "footer"]]) $("player").style.setProperty(`--${n}`, `${document.querySelector(`#player ${e}`).offsetHeight}px`); }
+addEventListener("resize", () => song && measure());
 /** How the search for the guitar is going, above the tab. */
 function drawGuitar() {
   const now = song && guitar.get(song.id);
@@ -306,10 +313,8 @@ function editBox() {
     e.preventDefault();
     const youtube = link.input.value.trim() ? videoId(link.input.value) : null;
     if (link.input.value.trim() && !youtube) { error.textContent = "That doesn't look like a YouTube link."; return; }
-    const moved = youtube !== song.youtube;
     Object.assign(song, { title: title.input.value.trim() || song.title, artist: artist.input.value.trim(), youtube });
     chart.lyrics = words.input.value;
-    if (moved) { chart.offset = 0; usePlayer(audio ? "file" : youtube ? "video" : "silent"); }
     head();
     relay();
     saveSoon();
@@ -322,10 +327,69 @@ function editBox() {
   });
   openBox(el("h2", "", "Edit song"), f, remove, button("done", "Cancel", closeBox));
 }
+
+/** Everything that isn't needed while playing. */
+function optionsBox() {
+  const row = (text, now, act) => { const b = button("", text, act); if (now) b.append(el("small", "", now)); return b; };
+  const list = el("div", "menu"), chords = hasChords(chart), recording = picker(chords ? "Add a recording" : "Add a recording to get chords", (file) => { closeBox(); addSound(file); });
+  if (chords) {
+    const pick = (simple, text) => { const b = button("", text, () => { change({ simple }); optionsBox(); }); b.setAttribute("aria-pressed", view.simple === simple); return b; };
+    const which = el("div", "switch", pick(false, "Original"), pick(true, "Simplified"));
+    which.setAttribute("role", "group");
+    which.setAttribute("aria-label", "Chord detail");
+    list.append(el("div", "line", "Chords", which), row("Capo", view.capo ? `Fret ${view.capo}` : "None", capoBox), row("Key", sounding(), keyBox));
+  }
+  const smaller = button("pill", "A−", () => resize(-1)), larger = button("pill", "A+", () => resize(1));
+  smaller.setAttribute("aria-label", "Smaller text");
+  larger.setAttribute("aria-label", "Larger text");
+  list.append(el("div", "line", "Text size", el("span", "", smaller, larger)));
+  list.append(row(chart.tab ? "Edit guitar tab" : "Add guitar tab", "", openTab));
+  if (!audio) list.append(recording);
+  list.append(row("Edit song and lyrics", "", editBox), row("Send to another device", "", () => sendBox({ ...song, chart: { ...chart, view: { ...view } } })));
+  if (song.youtube) list.append(Object.assign(el("a", "", "Open on YouTube"), { href: `https://www.youtube.com/watch?v=${song.youtube}`, target: "_blank", rel: "noopener" }));
+  openBox(el("h2", "", "Options"), list, done());
+}
+
+/* ---------- Text size and full screen ---------- */
+
+const SIZE = "lyricord-size";
+let size = 1;
+try { size = Math.min(1.8, Math.max(0.7, +localStorage.getItem(SIZE) || 1)); } catch { /* no storage: start at the usual size */ }
+function resize(step) {
+  size = Math.round(Math.min(1.8, Math.max(0.7, size + step * 0.1)) * 10) / 10;
+  $("player").style.setProperty("--size", size);
+  try { localStorage.setItem(SIZE, size); } catch { /* it just won't be remembered */ }
+}
+resize(0);
+$("smaller").onclick = () => resize(-1);
+$("larger").onclick = () => resize(1);
+
+/** Only the song and a few controls. iPhones can't hide the browser's own bars, so there it clears just the page. */
+let awake = null;
+async function stage(on) {
+  const root = document.documentElement;
+  if ($("player").classList.contains("stage") === on) return;
+  $("player").classList.toggle("stage", on);
+  measure();
+  $(on ? "leave" : "stage").focus({ preventScroll: true });
+  if (!on) {
+    awake?.release().catch(() => {});
+    awake = null;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    return;
+  }
+  root.requestFullscreen?.({ navigationUI: "hide" })?.catch(() => {});
+  const lock = await navigator.wakeLock?.request("screen").catch(() => null);
+  if ($("player").classList.contains("stage")) awake = lock; else lock?.release();
+}
+$("stage").onclick = () => stage(true);
+$("leave").onclick = () => stage(false);
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) stage(false); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !boxOpen()) stage(false); });
+
 $("capo").onclick = capoBox;
 $("key").onclick = keyBox;
-$("edit").onclick = editBox;
-$("send").onclick = () => sendBox({ ...song, chart: { ...chart, view: { ...view } } });
+$("options").onclick = optionsBox;
 $("simple").onclick = () => change({ simple: true });
 $("full").onclick = () => change({ simple: false });
 $("back").onclick = () => (location.hash = "");
@@ -410,36 +474,21 @@ function drawStrum() {
 
 /* ---------- Playback ---------- */
 
-const offset = () => (mode === "video" ? chart.offset || 0 : 0);
-const now = () => (player ? Math.max(0, clockwork.time - offset()) : 0);
-const seek = (t) => { player?.seek(Math.max(0, t + offset())); clockwork?.jump(); };
+const now = () => (player ? Math.max(0, clockwork.time) : 0);
+const seek = (t) => { player?.seek(Math.max(0, t)); clockwork?.jump(); };
 
-async function usePlayer(want) {
-  const { id } = song, at = ++opened, events = { onChange: changed, onError: (m) => at === opened && note(m) };
+function usePlayer(want) {
+  const at = ++opened, events = { onChange: changed, onError: (m) => at === opened && note(m) };
   player?.close();
-  player = null;
-  playing(false);
   mode = want;
-  $("video").hidden = want !== "video";
-  $("player").classList.toggle("video", want === "video");
-  $("play").disabled = true;
   $("track").hidden = $("loop").hidden = $("pulse").hidden = !isTimed(chart);
   drawSource();
-  let next;
-  try {
-    next = want === "file" ? filePlayer(audio, events) : want === "video" ? await youtubePlayer(song.youtube, $("screen"), events) : silentPlayer(chart.duration, events);
-  } catch (e) {
-    if (at !== opened) return;
-    await usePlayer(audio ? "file" : "silent");
-    if (song?.id === id) note(e.message);
-    return;
-  }
-  if (at !== opened) return next.close();
-  player = next;
-  clockwork = steady(next);
+  player = want === "file" ? filePlayer(audio, events) : silentPlayer(chart.duration, events);
+  clockwork = steady(player);
   player.rate(speed);
   clockwork.rate(speed);
-  $("play").disabled = false;
+  playing(false);
+  measure();
   tick();
 }
 
@@ -449,39 +498,18 @@ function picker(label, use) {
   return el("label", "file", el("span", "", label), pick);
 }
 
-/** The line above the controls: what is playing, and how to change it. */
+/** A song without timing is listened to again. One that was heard already only needs its sound back. */
+async function addSound(file) {
+  if (!isTimed(chart)) return useRecording({ ...song, chart: { ...chart, view: { ...view } } }, file);
+  audio = file;
+  try { await library.setAudio(song.id, audio); } catch (e) { note(e.message); }
+  usePlayer("file");
+}
+/** The line above the controls, when there is no sound to play. */
 function drawSource() {
-  const kids = [];
-  if (audio && song.youtube) {
-    const s = el("div", "switch small");
-    s.setAttribute("role", "group");
-    s.setAttribute("aria-label", "Play from");
-    for (const [m, label] of [["file", "Recording"], ["video", "Video"]]) {
-      const b = button("", label, () => mode !== m && usePlayer(m));
-      b.setAttribute("aria-pressed", mode === m);
-      s.append(b);
-    }
-    kids.push(s);
-  }
-  if (!isTimed(chart)) {
-    kids.push(el("span", "", mode === "video" ? "The page scrolls evenly, not in time with the video." : "Play scrolls the page."), picker(hasChords(chart) ? "Add a recording to check and time this" : "Add a recording to get chords", (file) => useRecording({ ...song, chart: { ...chart, view: { ...view } } }, file)));
-  } else if (mode === "video") {
-    const nudge = (d) => () => { chart.offset = Math.round(((chart.offset || 0) + d) * 100) / 100; saveSoon(); tick(); };
-    const slower = button("plain", "Later", nudge(0.2)), sooner = button("plain", "Earlier", nudge(-0.2));
-    slower.setAttribute("aria-label", "Move the chords later");
-    sooner.setAttribute("aria-label", "Move the chords earlier");
-    const line = button("plain", "First chord is now", () => { if (player) { chart.offset = Math.round((player.time - chart.chords[0].start) * 100) / 100; saveSoon(); tick(); } });
-    line.title = "Press this the moment you hear the first chord, to line the video up with the page.";
-    kids.push(line, sooner, slower);
-  } else if (mode === "silent") {
-    kids.push(el("span", "", "The recording isn't on this device. Play scrolls silently."), picker("Add recording", async (file) => {
-      audio = file;
-      try { await library.setAudio(song.id, audio); } catch (e) { note(e.message); }
-      usePlayer("file");
-    }));
-  }
-  $("source").replaceChildren(...kids);
-  $("source").hidden = !kids.length;
+  $("source").hidden = mode === "file";
+  $("source").replaceChildren(...(mode === "file" ? [] : !isTimed(chart) ? [el("span", "", "Play scrolls the page."), picker(hasChords(chart) ? "Add a recording to check and time this" : "Add a recording to get chords", addSound)]
+    : [el("span", "", "No recording on this device. Play scrolls silently."), picker("Add recording", addSound)]));
 }
 
 function find(list, t, start) {
@@ -593,10 +621,10 @@ function pulse(t, paused, c) {
   $("coming").textContent = n >= 0 && left <= 2 * meter ? `${c >= 0 ? `${name(shown[c])}, then ` : ""}${name(shown[n])} in ${left}` : c >= 0 ? name(shown[c]) : "";
 }
 
-/** With no real timing, just move the page along evenly until the end of the video, or at an easy pace. */
+/** With no real timing, just move the page along evenly at an easy pace. */
 let glided = { t: 0, rest: 0 };
 function glide(t, paused) {
-  const gone = t - glided.t, whole = player?.length || chart.duration;
+  const gone = t - glided.t, whole = chart.duration;
   glided.t = t;
   if (paused || gone <= 0 || gone > 1 || Date.now() - scrolledAt < 4000 || $("view-chords").hidden) return;
   glided.rest += (gone * $("panes").offsetHeight) / whole;
@@ -628,7 +656,7 @@ $("play").onclick = pressPlay;
 $("seek").oninput = () => { seek(+$("seek").value); scrolledAt = 0; };
 for (const e of ["wheel", "touchmove"]) addEventListener(e, () => (scrolledAt = Date.now()), { passive: true });
 
-const SPEEDS = [1, 0.75, 0.5]; // YouTube's player only offers these below full speed
+const SPEEDS = [1, 0.75, 0.5];
 function setSpeed(s) {
   speed = s;
   player?.rate(s);

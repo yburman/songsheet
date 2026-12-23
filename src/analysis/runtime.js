@@ -16,7 +16,7 @@ export async function musicFiles() {
 }
 
 export function setUp(settings, engine) {
-  settings.numThreads = 1; // threads would need page isolation, which breaks the YouTube player
+  settings.numThreads = 1; // threads would need page isolation, which GitHub Pages can't set
   settings.wasmPaths = { wasm, mjs: loader };
   if (engine) settings.wasmBinary = engine;
 }

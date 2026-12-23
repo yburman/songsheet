@@ -4,7 +4,7 @@ import { $, button, closeBox, done, el, field, openBox, sureButton } from "./dom
 import { code } from "./send.js";
 
 const REPO = `https://github.com/new?name=${NAME}&visibility=private`;
-const TOKEN = `https://github.com/settings/personal-access-tokens/new?name=Songsheet&description=${encodeURIComponent("Saves my songs from the Songsheet app")}&contents=write`;
+const TOKEN = `https://github.com/settings/personal-access-tokens/new?name=Lyricord&description=${encodeURIComponent("Saves my songs from the Lyricord app")}&contents=write`;
 const link = (href, text) => Object.assign(el("a", "", text), { href, target: "_blank", rel: "noopener" });
 const why = (e) => { if (!(e instanceof Trouble)) console.error(e); return e instanceof Trouble || /device|storage/.test(e.message) ? e.message : "Something went wrong while saving online. It will be tried again."; };
 

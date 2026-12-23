@@ -2,22 +2,45 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com https://api.github.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com https://api.github.com; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#15191e">
+<meta name="theme-color" content="#0f2429">
 <meta name="description" content="Add a song and get its chords over the lyrics, with fingerings, a strumming pattern, capo and key changes. Free, and your recordings stay on your device.">
-<title>Songsheet: chords for any song</title>
+<title>Lyricord: chords for any song</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.json">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Songsheet">
+<meta name="apple-mobile-web-app-title" content="Lyricord">
 </head>
 <body>
 <main id="home">
-  <nav><a href="#about">How it works</a></nav>
-  <h1>Songsheet</h1>
-  <p class="lede">Paste a link, type a song, or add a recording to get its chords.</p>
+  <div class="hero">
+    <svg class="guitar" viewBox="-20 -230 1120 460" aria-hidden="true">
+      <defs>
+        <linearGradient id="top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc79f"/><stop offset="1" stop-color="#f08f6c"/></linearGradient>
+        <clipPath id="body"><path d="M0 0C0-130 50-200 140-200C225-200 240-135 300-130C350-126 365-150 415-150C475-150 500-100 500-30V30C500 100 475 150 415 150C365 150 350 126 300 130C240 135 225 200 140 200C50 200 0 130 0 0Z"/></clipPath>
+      </defs>
+      <path d="M0 0C0-130 50-200 140-200C225-200 240-135 300-130C350-126 365-150 415-150C475-150 500-100 500-30V30C500 100 475 150 415 150C365 150 350 126 300 130C240 135 225 200 140 200C50 200 0 130 0 0Z" fill="#0a1b1f" transform="translate(12 20)"/>
+      <path d="M480 -28L1100 -22V42L480 48Z" fill="#0a1b1f"/>
+      <path d="M0 0C0-130 50-200 140-200C225-200 240-135 300-130C350-126 365-150 415-150C475-150 500-100 500-30V30C500 100 475 150 415 150C365 150 350 126 300 130C240 135 225 200 140 200C50 200 0 130 0 0Z" fill="url(#top)"/>
+      <g clip-path="url(#body)"><path d="M-10 40C120 190 210 60 300 92S430 130 510 0V210H-10Z" fill="#d9704f" opacity=".45"/></g>
+      <path d="M0 0C0-130 50-200 140-200C225-200 240-135 300-130C350-126 365-150 415-150C475-150 500-100 500-30V30C500 100 475 150 415 150C365 150 350 126 300 130C240 135 225 200 140 200C50 200 0 130 0 0Z" fill="none" stroke="#7c3324" stroke-width="7"/>
+      <path d="M0 0C0-130 50-200 140-200C225-200 240-135 300-130C350-126 365-150 415-150C475-150 500-100 500-30V30C500 100 475 150 415 150C365 150 350 126 300 130C240 135 225 200 140 200C50 200 0 130 0 0Z" fill="none" stroke="#ffe9d6" stroke-width="2.5"/>
+      <circle cx="338" cy="0" r="66" fill="none" stroke="#7c3324" stroke-width="3"/><circle cx="338" cy="0" r="60" fill="none" stroke="#1f5a61" stroke-width="6"/><circle cx="338" cy="0" r="53" fill="none" stroke="#ffe9d6" stroke-width="2"/>
+      <circle cx="338" cy="0" r="48" fill="#3a1512"/><path d="M290 0A48 48 0 0 1 386 0A56 56 0 0 0 290 0Z" fill="#1f0a09"/>
+      <path d="M392-28L1100-22V22L392 28Z" fill="#4a1f1a"/><path d="M392 10L1100 8V22L392 28Z" fill="#38140f"/>
+      <path d="M1009-23v46M959-23v47M912-24v47M867-24v48M825-24v49M785-25v49M748-25v50M713-25v51M679-26v51M648-26v52M618-26v52M590-26v53M563-26v53M538-27v53M515-27v54M493-27v54M472-27v54" stroke="#d8b8a0" stroke-width="2.5" fill="none"/>
+      <g fill="#ffe9d6"><circle cx="984" cy="0" r="4.5"/><circle cx="889" cy="0" r="4.5"/><circle cx="805" cy="0" r="4.5"/><circle cx="730" cy="0" r="4.5"/><circle cx="551" cy="0" r="4.5"/></g>
+      <path d="M108-74Q98-80 98-62V62Q98 80 108 74L136 44V-44Z" fill="#4a1f1a"/><path d="M117-34v68" stroke="#ffe9d6" stroke-width="4"/>
+      <g stroke="#fff4e8" fill="none"><path d="M118 -20L1100 -16.4" stroke-width="2.6"/><path d="M118 -12L1100 -9.8" stroke-width="2.2"/><path d="M118 -4L1100 -3.3" stroke-width="1.8"/><path d="M118 4L1100 3.3" stroke-width="1.5"/><path d="M118 12L1100 9.8" stroke-width="1.2"/><path d="M118 20L1100 16.4" stroke-width="1"/></g>
+    </svg>
+    <h1>Lyricord</h1>
+    <p class="lede">Paste a link, type a song, or add a recording to get its chords.</p>
+    <a class="how" href="#about">How it works</a>
+  </div>
+  <div class="desk">
+  <div class="adding">
   <form id="add" class="stack" novalidate>
     <label class="entry"><span>YouTube link</span><input id="link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…"></label>
     <p id="link-help" class="help" aria-live="polite"></p>
@@ -27,20 +50,25 @@
     </div>
     <fieldset id="hits" hidden><legend>In the chord database</legend><div id="found"></div></fieldset>
     <p id="match-help" class="help" aria-live="polite"></p>
-    <div id="listen" hidden><button id="listen-now" class="second" type="button">Listen to this video</button><p id="listen-help" class="help"></p><label class="check" id="fast-line"><input id="fast" type="checkbox" checked><span>Play it at double speed. Untick for the most exact words and tab.</span></label></div>
+    <div id="listen" hidden>
+      <div id="listen-steps"><p>To have AI listen to it, <a id="open-video" target="_blank" rel="noopener">open the video</a> in another tab, skip any adverts and pause it at the start. Then come back and press the button, choose that tab, and play the video from the beginning.</p>
+        <button id="listen-now" class="second" type="button">Listen to the video</button>
+        <label class="check"><input id="fast" type="checkbox"><span>I set the video to play at 2× speed, to save time</span></label></div>
+      <p id="listen-help" class="help"></p>
+    </div>
     <label id="drop"><b>Add an audio file</b><span id="file-name">Lets AI hear the chords, words, timing and strumming. It stays on your device.</span><input id="file" type="file" accept="audio/*,video/mp4"></label>
     <label id="sung" class="entry" hidden><span>Sung in</span><select id="language">
         <option value="en">English</option><option value="ar">Arabic</option><option value="nl">Dutch</option><option value="fr">French</option><option value="de">German</option><option value="el">Greek</option><option value="he">Hebrew</option><option value="hi">Hindi</option><option value="id">Indonesian</option><option value="it">Italian</option><option value="ko">Korean</option><option value="pl">Polish</option><option value="pt">Portuguese</option><option value="ru">Russian</option><option value="es">Spanish</option><option value="sv">Swedish</option><option value="tr">Turkish</option><option value="uk">Ukrainian</option><option value="">Nothing, it's instrumental</option>
       </select></label>
-    <label class="entry"><span>Lyrics <em>(optional)</em></span><textarea id="lyrics" rows="3" dir="auto" placeholder="Paste them to see the chords over the words."></textarea></label>
-    <details id="own-tab"><summary>I have my own tab</summary><label class="entry"><span class="off">Guitar tab</span><textarea id="tab-text" class="mono" rows="7" wrap="off" spellcheck="false" placeholder="e|-----0---|&#10;B|---1---1-|&#10;G|-0-------|&#10;D|---------|&#10;A|-3-------|&#10;E|---------|"></textarea></label></details>
+    <details id="own-tab"><summary>Add lyrics or your own tab</summary><div class="stack">
+      <label class="entry"><span>Lyrics</span><textarea id="lyrics" rows="4" dir="auto" placeholder="Paste them to see the chords over the words."></textarea></label>
+      <label class="entry"><span>Guitar tab</span><textarea id="tab-text" class="mono" rows="7" wrap="off" spellcheck="false" placeholder="e|-----0---|&#10;B|---1---1-|&#10;G|-0-------|&#10;D|---------|&#10;A|-3-------|&#10;E|---------|"></textarea></label></div></details>
     <button class="primary" type="submit">Get chords</button>
   </form>
   <p id="error" role="alert" hidden></p>
   <p id="arriving" role="status" hidden></p>
   <section id="progress" hidden>
     <p id="doing"></p>
-    <div id="watch" hidden><div id="watch-screen"></div></div>
     <progress id="bar" max="1" value="0" aria-label="Progress"></progress>
     <p id="step"></p>
     <p id="so-far" aria-label="Chords so far"></p>
@@ -49,12 +77,14 @@
     <p id="patience" class="hint" style="padding:0">Keep this page open. Your device does the listening.</p>
     <button id="cancel" class="plain" type="button">Cancel</button>
   </section>
+  </div>
   <section id="library">
     <div class="bar"><h2>Your songs</h2><button id="online" class="plain" type="button"></button></div>
     <p id="where" role="status"></p>
     <p id="none" hidden>Songs you add will show up here.</p>
     <ul id="songs"></ul>
   </section>
+  </div>
 </main>
 
 <main id="about" hidden>
@@ -80,7 +110,7 @@
   <p>A tab shows which string and fret to play, note by note. It is kept apart from the chords: a song can have either, or both side by side.</p>
   <ul>
     <li><b>Arranged tabs</b> are there at once. The app builds them from the chords and the rhythm it heard. They fit the song, but they are not what the musicians play. Songs without a guitar, such as piano ballads, keep this one.</li>
-    <li><b>Heard tabs</b> replace them a little later when there is a guitar in the recording. AI pulls the guitar out of the band and writes down its notes. In a test with four guitar clips mixed into other songs, it got about 87% of the notes right at normal speed and 67% at double speed. Real songs with several guitars will be harder, so expect to fix notes by ear.</li>
+    <li><b>Heard tabs</b> replace them a little later when there is a guitar in the recording. AI pulls the guitar out of the band and writes down its notes. In a test with four guitar clips mixed into other songs, it got about 87% of the notes right at normal speed and 67% when the video played at double speed. Real songs with several guitars will be harder, so expect to fix notes by ear.</li>
     <li><b>Your own tabs</b> are shown as written. The app doesn't check them.</li>
   </ul>
   <h2>What is ordinary signal processing</h2>
@@ -92,7 +122,7 @@
   <h2>What is an estimate</h2>
   <ul><li><b>Strumming.</b> The hits are measured, then averaged into one pattern for the whole song. Whether each is a down or an up stroke is not heard. It follows the usual habit of a hand that keeps swinging: down on the beat, up in between. Drums can add hits the guitar doesn't play.</li></ul>
   <h2>YouTube</h2>
-  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. The video plays in YouTube's own player beside the page. <b>Listen to this video</b> hears the sound your tab is playing, with your permission each time, and discards it once the song is worked out. It plays at double speed to save time, and tells you when the chords have stopped bringing anything new. YouTube's terms limit copying, so use it only for your own practice. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to that player.</p>
+  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. <b>Listen to the video</b> hears the sound of a YouTube tab you choose, with your permission each time, and discards it once the song is worked out. It can't tell an advert from the song, so skip those first. YouTube's terms limit copying, so use it only for your own practice.</p>
   <h2>Your data</h2>
   <ul>
     <li>Recordings stay on your device and are never uploaded.</li>
@@ -102,7 +132,7 @@
   </ul>
   <p>Only add recordings and lyrics you have the right to use.</p>
   <h2>Built with</h2>
-  <p>Chordonomicon by Kantarelis and others (CC BY-NC 4.0, repacked and shortened), with song names from <a href="https://huggingface.co/datasets/Exgeds/almost-a-million-spotify-tracks" target="_blank" rel="noopener">Exgeds</a> (CC BY 4.0) and maharshipandya (BSD). lv-chordia (MIT) for chords, <a href="https://github.com/CPJKU/beat_this" target="_blank" rel="noopener">Beat This!</a> (MIT) for beats, NVIDIA Parakeet (CC BY 4.0, converted by <a href="https://huggingface.co/istupakov" target="_blank" rel="noopener">istupakov</a>) and OpenAI Whisper (MIT) for words, Demucs by Meta (MIT, <a href="https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx" target="_blank" rel="noopener">converted</a> by kramp) for separating instruments, <a href="https://github.com/DanieleMorotti/guitab" target="_blank" rel="noopener">Guitab</a> by Daniele Morotti (code MIT, model CC BY-NC-SA 4.0) for tabs, ONNX Runtime (MIT) and Transformers.js (Apache 2.0) to run them in your browser.</p>
+  <p>Chordonomicon by Kantarelis and others (CC BY-NC 4.0, repacked and shortened), with song names from <a href="https://huggingface.co/datasets/Exgeds/almost-a-million-spotify-tracks" target="_blank" rel="noopener">Exgeds</a> (CC BY 4.0) and maharshipandya (BSD). lv-chordia (MIT) for chords, <a href="https://github.com/CPJKU/beat_this" target="_blank" rel="noopener">Beat This!</a> (MIT) for beats, NVIDIA Parakeet (CC BY 4.0, converted by <a href="https://huggingface.co/istupakov" target="_blank" rel="noopener">istupakov</a>) and OpenAI Whisper (MIT) for words, Demucs by Meta (MIT, <a href="https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx" target="_blank" rel="noopener">converted</a> by kramp) for separating instruments, <a href="https://github.com/DanieleMorotti/guitab" target="_blank" rel="noopener">Guitab</a> by Daniele Morotti (code MIT, model CC BY-NC-SA 4.0) for tabs, ONNX Runtime (MIT) and Transformers.js (Apache 2.0) to run them in your browser. Set in Young Serif and Figtree (SIL Open Font License).</p>
 </main>
 
 <div id="player" hidden>
@@ -110,8 +140,8 @@
     <div class="top">
       <button id="back" class="icon" type="button" aria-label="Back to your songs"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
       <div class="title"><h1 id="title" dir="auto"></h1><p id="by" dir="auto"></p></div>
-      <button id="send" class="plain" type="button">Send</button>
-      <button id="edit" class="plain" type="button">Edit</button>
+      <button id="stage" class="icon" type="button" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+      <button id="options" class="icon" type="button" aria-label="Song options" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
     </div>
     <div class="tabs" role="tablist">
       <button role="tab" type="button" id="tab-chords" aria-controls="view-chords" aria-selected="true">Chords</button>
@@ -133,7 +163,7 @@
     <div id="panes">
     <div id="pane-chords">
     <div id="shapes" role="group" aria-label="Chords in this song"></div>
-    <p id="origin" class="hint"></p>
+    <div id="origin" class="hint"></div>
     <p id="shift-note" class="hint" hidden></p>
     <p id="note" class="hint" hidden></p>
     <div id="sheet"></div>
@@ -148,7 +178,6 @@
   </section>
   <section id="view-strum" role="tabpanel" aria-labelledby="tab-strum" hidden></section>
   <footer>
-    <div id="video" hidden><div id="screen"></div></div>
     <div id="source" hidden></div>
     <div id="pulse"><div id="count" aria-hidden="true"></div><span id="coming"></span></div>
     <div class="track" id="track"><span id="now">0:00</span><input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Position in song"><span id="total"></span></div>
@@ -156,6 +185,9 @@
       <button id="speed" class="ctl" type="button" aria-label="Playback speed">1×</button>
       <button id="play" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path class="p" d="M8 5l11 7-11 7z"/><path class="s" d="M7 5h4v14H7zM14 5h4v14h-4z"/></svg></button>
       <button id="loop" class="ctl" type="button">Loop</button>
+      <button id="smaller" class="ctl" type="button" aria-label="Smaller text">A−</button>
+      <button id="larger" class="ctl" type="button" aria-label="Larger text">A+</button>
+      <button id="leave" class="ctl" type="button">Exit</button>
     </div>
   </footer>
 </div>

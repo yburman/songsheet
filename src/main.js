@@ -13,8 +13,11 @@ import { canListen, listen, shareTab } from "./ui/listen.js";
 import { accept, startOnline } from "./ui/online.js";
 import { dropGuitar, findGuitar } from "./ui/guitar.js";
 import { closeSong, openSong } from "./ui/song.js";
+import "@fontsource-variable/figtree/wght.css";
+import "@fontsource/young-serif/400.css";
 import "./style.css";
 
+const TITLE = "Lyricord: chords for any song";
 let work = null;
 /** Remove a song here, and online when there is an online library. */
 async function forget(id) { dropGuitar(id); await library.remove(id); removed(id); library.changes.dispatchEvent(new Event("change")); }
@@ -68,7 +71,7 @@ async function look() {
   if (found[0]?.sure) found = found.filter((s) => s.sure);
   picked.found = found;
   $("hits").hidden = !found.length;
-  $("match-help").textContent = trouble || (title.trim() && !found.length ? `Not in the chord database. ${canListen() && videoId($("link").value) ? "Press Listen to this video, or add an audio file." : "Add an audio file and AI will listen for the chords."}` : "");
+  $("match-help").textContent = trouble || (title.trim() && !found.length ? `Not in the chord database. ${canListen() && videoId($("link").value) ? "Press Listen to the video, or add an audio file." : "Add an audio file and AI will listen for the chords."}` : "");
   const option = (value, name, about) => {
     const input = Object.assign(el("input"), { type: "radio", name: "match", value });
     return { input, node: el("label", "option", input, el("span", "", el("b", "", name), el("small", "", about))) };
@@ -124,10 +127,10 @@ $("link").oninput = async () => {
 function offerListening(id) {
   const can = !!id && canListen();
   $("listen").hidden = !id;
-  $("listen-now").hidden = !can;
-  $("listen-help").textContent = can ? "Plays the video here and works out the chords, words, rhythm and tab while it runs. It tells you when it has heard enough. Choose Share when your browser asks. The sound is not kept."
+  $("listen-steps").hidden = !can;
+  if (id) $("open-video").href = `https://www.youtube.com/watch?v=${id}`;
+  $("listen-help").textContent = can ? "The sound is used to work out the song and is not kept."
     : "To have AI listen to a video, open this page in Chrome or Edge on a computer.";
-  $("fast-line").hidden = !can;
   $("sung").hidden = !can && !picked.file;
 }
 $("listen-now").onclick = () => { fail(""); picked.shared = shareTab(); picked.shared.catch(() => {}); form.requestSubmit(); };
@@ -148,7 +151,8 @@ function addRecording(song, file) {
   clearForm();
   $("link").value = song.youtube ? `https://youtu.be/${song.youtube}` : "";
   $("lyrics").value = song.chart.lyrics;
-  if (song.chart.tab?.source === "pasted") { $("tab-text").value = song.chart.tab.text; $("own-tab").open = true; }
+  if (song.chart.tab?.source === "pasted") $("tab-text").value = song.chart.tab.text;
+  $("own-tab").open = !!($("lyrics").value || $("tab-text").value);
   $("song-title").value = song.title;
   $("song-artist").value = song.artist;
   setFile(file);
@@ -179,7 +183,7 @@ form.onsubmit = async (e) => {
   const tab = text ? { source: "pasted", text } : replaces?.chart.tab?.source === "ai" ? replaces.chart.tab : null;
   if (!added && !shared && !match && !tab) {
     return fail(found.length ? "Choose one of the songs found in the chord database, or add an audio file."
-      : $("song-title").value.trim() ? "This song isn't in the chord database, so add an audio file for AI to listen to, or listen to its video in Chrome or Edge on a computer."
+      : $("song-title").value.trim() ? "This song isn't in the chord database, so add an audio file for AI to listen to, or paste its YouTube link in Chrome or Edge on a computer."
         : "Paste a YouTube link, type a song title, or add an audio file.");
   }
   const about = { id: replaces?.id ?? crypto.randomUUID(), title, artist, youtube };
@@ -201,9 +205,12 @@ form.onsubmit = async (e) => {
     const language = $("language").value || null, onStep = (step, f) => { $("step").textContent = step; $("bar").value = f; };
     let video = null;
     if (shared) {
-      $("watch").hidden = false;
-      video = await listen(await shared, youtube, $("watch-screen"), { speed: $("fast").checked ? 2 : 1, language, signal: mine.signal, onHeard, ready: (finish) => { $("enough").onclick = finish; } });
-      $("watch").hidden = $("ready").hidden = true;
+      const stream = await shared;
+      $("bar").hidden = true; // how long the video is isn't known
+      video = await listen(stream, { speed: $("fast").checked ? 2 : 1, language, signal: mine.signal, onHeard, ready: (finish) => { $("enough").onclick = finish; } });
+      $("ready").hidden = true;
+      $("bar").hidden = false;
+      document.title = "Working out the song…";
     }
     awake = await navigator.wakeLock?.request("screen").catch(() => null);
     const heard = video ? await video.hearing.finish(onStep) : await analyze(await sources.file.getAudio(added), { language, signal: mine.signal, onStep });
@@ -213,7 +220,7 @@ form.onsubmit = async (e) => {
     if (same) {
       try { chart = checkAgainst(chart, same, (await charts(same)).map((c) => c.text)); } catch (err) { console.warn("chord database", err); }
     }
-    if (video) { chart.offset = video.offset; if (video.part) chart.part = true; }
+    if (video?.part) chart.part = true;
     if (tab) chart.tab = tab;
     if (replaces) chart.view = { ...chart.view, ...replaces.chart.view };
     const song = await library.save({ ...about, chart });
@@ -232,16 +239,18 @@ form.onsubmit = async (e) => {
   } finally {
     awake?.release();
     work = null;
-    $("watch").hidden = $("ready").hidden = true;
+    $("ready").hidden = true;
+    $("bar").hidden = false;
+    if (!$("home").hidden) document.title = TITLE;
     $("so-far").textContent = "";
     busy(false);
   }
 };
 /** While a video plays: how far it is, the chords so far, and word when they are enough. */
 let said = false;
-function onHeard({ seconds, length, chords, enough, waiting }) {
-  $("bar").value = length ? seconds / length : 0;
-  $("step").textContent = waiting ? "Waiting for the video to play" : `Heard ${clock(seconds)}${length ? ` of ${clock(length)}` : ""}`;
+function onHeard({ seconds, chords, enough, waiting }) {
+  $("step").textContent = waiting ? "Waiting for the video to play" : `Heard ${clock(seconds)}`;
+  document.title = enough ? "✓ Heard enough" : waiting ? "Play the video" : `Listening ${clock(seconds)}`; // seen from the video's tab
   $("so-far").textContent = chords.map((c) => chordName(c)).join("  ");
   if (seconds < 3) said = false;
   if (enough && !said) { said = true; $("ready").hidden = false; $("enough").focus({ preventScroll: true }); }
@@ -281,7 +290,7 @@ async function route() {
     try { return await openSong(id, { addRecording, forget }); } catch (e) { fail(e.message); return location.replace("#"); }
   }
   closeSong();
-  document.title = id ? "How Songsheet works" : "Songsheet: chords for any song";
+  document.title = id ? "How Lyricord works" : TITLE;
   $("about").hidden = !id;
   $("home").hidden = !!id;
   window.scrollTo(0, 0);

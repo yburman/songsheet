@@ -3,7 +3,7 @@ import { clean, fit, hasTab, LONGEST_TAB, read } from "../tab/text.js";
 import { $, button, closeBox, el, field, openBox, sureButton } from "./dom.js";
 
 const ORIGIN = {
-  pasted: ["Pasted tab, not checked.", " Songsheet shows it as it was written."],
+  pasted: ["Pasted tab, not checked.", " Lyricord shows it as it was written."],
   ai: ["Heard by AI in this recording, so expect wrong notes.", " It wrote down the guitar it could pick out. The string is wrong more often than the note."],
   made: ["Arranged by the app from the chords and rhythm.", " It fits the song, but it isn't what the musicians play."],
 };
