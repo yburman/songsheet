@@ -15,6 +15,7 @@ import { accept, startOnline } from "./ui/online.js";
 import { dropGuitar, findGuitar } from "./ui/guitar.js";
 import { closeSong, openSong } from "./ui/song.js";
 import { startStrumming } from "./ui/strum.js";
+import { acceptKey, clearSearch, searchFor, startSearch } from "./ui/youtube.js";
 import "@fontsource-variable/figtree/wght.css";
 import "@fontsource/young-serif/400.css";
 import "./style.css";
@@ -56,7 +57,7 @@ function suggest({ title, artist }) {
     const key = id.slice(5);
     if (!$(id).value || $(id).value === picked.auto[key]) { $(id).value = v; picked.auto[key] = v; }
   }
-  look();
+  return look();
 }
 
 /** Look the title and artist up in the chord database and offer what is there. */
@@ -108,12 +109,27 @@ for (const e of ["dragover", "dragleave", "drop"]) {
     if (e === "drop") setFile(ev.dataTransfer.files[0]);
   });
 }
+/** Words to search for, rather than a link, even a broken one. */
+const isWords = (text) => !!text && !videoId(text) && !/^(https?:|www\.|\S*youtu\.?be\S*\/)\S*$/i.test(text);
+function searchNow() {
+  const text = $("link").value.trim();
+  if (isWords(text)) { fail(""); searchFor(text); } else if (!text) $("link").focus(); else if (!videoId(text)) fail("That doesn't look like a YouTube link.");
+}
+$("search").onclick = searchNow;
+$("link").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing && !videoId($("link").value)) { e.preventDefault(); searchNow(); } };
+startSearch(async (id) => {
+  $("link").value = `https://youtu.be/${id}`;
+  await $("link").oninput(); // the chord database's answer goes above the button, so wait for it
+  if (videoId($("link").value) === id && !$("listen-now").hidden && !document.activeElement?.matches("input, textarea, select, dialog *")) $("listen-now").focus();
+});
 $("link").oninput = async () => {
+  clearSearch();
   const sent = $("link").value.split("#")[1] || "";
   if (isSent(sent)) { $("link").value = ""; location.hash = sent; return; } // a sent song, pasted instead of opened
   const id = videoId($("link").value), current = () => videoId($("link").value) === id;
   $("link-help").textContent = "";
   offerListening(id);
+  $("search").hidden = !!id;
   if (!id) return;
   try {
     const guesses = await videoDetails(id);
@@ -122,7 +138,7 @@ $("link").oninput = async () => {
       const [top] = await search(g.title, g.artist).catch(() => []);
       if (top?.sure) { best = g; break; }
     }
-    if (current()) suggest(best);
+    if (current()) await suggest(best);
   } catch (e) { if (current()) $("link-help").textContent = `${e.message} You can type the title and artist instead.`; }
 };
 
@@ -143,6 +159,8 @@ function clearForm() {
   $("link-help").textContent = "";
   $("drop").classList.remove("full");
   offerListening(null);
+  clearSearch();
+  $("search").hidden = false;
   $("sung").hidden = true;
   $("own-tab").open = false;
   look();
@@ -151,6 +169,7 @@ function clearForm() {
 function addRecording(song, file) {
   clearForm();
   $("link").value = song.youtube ? `https://youtu.be/${song.youtube}` : "";
+  $("search").hidden = !!song.youtube;
   $("lyrics").value = song.chart.lyrics;
   if (song.chart.tab?.source === "pasted") $("tab-text").value = song.chart.tab.text;
   $("own-tab").open = !!($("lyrics").value || $("tab-text").value);
@@ -172,7 +191,7 @@ form.onsubmit = async (e) => {
   const { shared } = picked, fail = (m) => { if (m) shared?.then((s) => s.getTracks().forEach((t) => t.stop()), () => {}); say(m); };
   picked.shared = null;
   const link = $("link").value.trim(), youtube = link ? videoId(link) : null;
-  if (link && !youtube) return fail("That doesn't look like a YouTube link.");
+  if (link && !youtube && !isWords(link)) return fail("That doesn't look like a YouTube link.");
   clearTimeout(typing);
   if (typing) { typing = 0; await look(); } // names typed a moment ago
   // "None of these" is preset when we're unsure of the database's chart; then comparing it with the recording is still worthwhile.
@@ -183,9 +202,10 @@ form.onsubmit = async (e) => {
   if (text && !hasTab(text)) return fail("No tab found in the text you pasted. A tab has six lines of dashes and fret numbers, one for each string.");
   const tab = text ? { source: "pasted", text } : replaces?.chart.tab?.source === "ai" ? replaces.chart.tab : null;
   if (!added && !shared && !match && !tab) {
+    if (isWords(link) && !$("song-title").value.trim()) return searchNow();
     return fail(found.length ? "Choose one of the songs found in the chord database, or add an audio file."
       : $("song-title").value.trim() ? "This song isn't in the chord database, so add an audio file for AI to listen to, or listen to its video in Chrome or Edge on a computer."
-        : "Paste a YouTube link, type a song title, or add an audio file.");
+        : "Search for a song, paste a YouTube link, or add an audio file.");
   }
   const about = { id: replaces?.id ?? crypto.randomUUID(), title, artist, youtube };
   if (!added && !shared) {
@@ -299,6 +319,11 @@ async function route() {
     history.replaceState(null, "", "#"); // the key shouldn't linger in the address
     await route();
     return accept(id);
+  }
+  if (id.startsWith("search=")) {
+    history.replaceState(null, "", "#"); // nor this one
+    await route();
+    return acceptKey(id);
   }
   if (id) $("arriving").hidden = true;
   if (id && id !== "about") {

@@ -14,6 +14,7 @@ The address is `https://<your name>.github.io/<repository>/`.
 ## Good to know
 - Songs are saved in each visitor's own browser, and clearing browser data removes them.
 - **Keep my songs online** saves them to a private `songsheet-songs` repository on the visitor's own GitHub account, with a key they make for it (`src/data/online.js`). The browser talks to GitHub directly. Each connected device holds the key.
+- **Search YouTube** uses the official YouTube Data API with a free key the visitor makes for themselves, kept in their browser (`src/data/youtube.js`). YouTube forbids keys in public code. A key allows 100 searches a day. Without one, the search opens on YouTube instead.
 - **Listen to this video** records the tab's sound while the video plays, with the browser's permission, and discards it after the analysis (`src/ui/listen.js`). It needs Chrome or Edge on a computer.
 - **Send** on a song's page copies its chart to another device as a scannable code or a link. The song is packed into the part of the address after `#`, which browsers never send to the host. Recordings don't travel.
 - GitHub Pages is for sites that aren't a business, with a soft limit of 100 GB of traffic a month.
@@ -45,6 +46,7 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 | Strumming | `src/analysis/strumming.js` | estimate |
 | Capo, keys, fingerings | `src/theory.js` | music theory |
 | Sending songs between devices | `src/share.js`, `src/ui/send.js` | |
+| Searching YouTube | `src/data/youtube.js`, `src/ui/youtube.js` | |
 | Songs on the device | `src/data/library.js` | |
 | Pages | `index.html`, `src/main.js`, `src/ui` | |
 

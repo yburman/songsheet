@@ -45,6 +45,14 @@ nav a:hover, nav button:hover { color: var(--text); }
 .entry input, .entry textarea, .entry select { width: 100%; height: 3rem; padding: 0 .9rem; background: var(--bg); border: 1px solid var(--edge); border-radius: 12px; }
 #home .entry input, #home .entry textarea, #home .entry select { background: var(--bg); }
 .entry textarea { height: auto; padding: .7rem .9rem; resize: vertical; line-height: 1.45; }
+.seek { display: flex; align-items: flex-end; gap: .6rem; } .seek .entry { flex: 1; } .seek .second { width: auto; min-height: 3rem; margin: 0; padding: 0 1.1rem; }
+#videos a { color: var(--chord); font-weight: 600; } #videos .help { margin: 0; } #videos .bar p { font-weight: 600; }
+.videos { list-style: none; padding: 0; } .videos li + li { border-top: 1px solid var(--line); }
+.seek .entry > span { width: 0; white-space: nowrap; } /* runs on above the button */
+@media (max-width: 480px) { #videos .video-row { gap: .7rem; padding-inline: .3rem; } #videos .video-row img { width: 6rem; } #videos .bar { gap: .25rem; font-size: .9375rem; } }
+.video-row { display: flex; align-items: center; gap: .9rem; width: 100%; padding: .6rem; text-align: left; border-radius: 12px; } button.video-row:hover { background: var(--raise); }
+.video-row img { width: 7.5rem; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--raise); flex: none; } .video-row span { min-width: 0; }
+.video-row b, .video-row small { display: block; overflow-wrap: anywhere; } .video-row b { font-weight: 600; line-height: 1.3; } .video-row small { color: var(--soft); font-size: .875rem; margin-top: .15rem; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 ::placeholder { color: #93aeb3; opacity: 1; }
 .help { color: var(--soft); font-size: .9375rem; margin-top: -.6rem; } .help:empty { display: none; }

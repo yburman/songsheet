@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com https://api.github.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com; font-src 'self'; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com https://api.github.com https://www.googleapis.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f2429">
@@ -37,14 +37,15 @@
       <path class="middle" d="M118 0H1100" fill="none"/><path class="reach" d="M118 -70H1100V70H118Z" fill="transparent"/>
     </svg>
     <h1>Lyricord</h1>
-    <p class="lede">Paste a link, type a song, or add a recording to get its chords.</p>
+    <p class="lede">Search for a song, paste a link, or add a recording to get its chords.</p>
     <a class="how" href="#about">How it works</a>
   </div>
   <div class="desk">
   <div class="adding">
   <form id="add" class="stack" novalidate>
-    <label class="entry"><span>YouTube link</span><input id="link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…"></label>
+    <div class="seek"><label class="entry"><span>Search YouTube or paste a link</span><input id="link" type="text" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Song and artist, or https://…"></label><button id="search" class="second" type="button">Search</button></div>
     <p id="link-help" class="help" aria-live="polite"></p>
+    <div id="videos" aria-live="polite" hidden></div>
     <div class="pair">
       <label class="entry"><span><em>or</em> Song title</span><input id="song-title" type="text" maxlength="200" autocomplete="off"></label>
       <label class="entry"><span>Artist</span><input id="song-artist" type="text" maxlength="200" autocomplete="off"></label>
@@ -124,7 +125,7 @@
   <h2>What is an estimate</h2>
   <ul><li><b>Strumming.</b> The hits are measured, then averaged into one pattern for the whole song. Whether each is a down or an up stroke is not heard. It follows the usual habit of a hand that keeps swinging: down on the beat, up in between. Drums can add hits the guitar doesn't play.</li></ul>
   <h2>YouTube</h2>
-  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. For the sound, the song's page plays the video in YouTube's own player, and the words and chords follow it. YouTube asks for that player to stay in view and at least 200 pixels wide and tall, so it can't be hidden or made smaller. <b>Listen to this video</b> hears the sound your tab is playing, with your permission each time, and discards it once the song is worked out. It listens to the end so that no words are missed, then opens the song by itself. For an instrumental it stops as soon as the chords bring nothing new. YouTube's terms limit copying, so use it only for your own practice. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to its player.</p>
+  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. Searching uses YouTube's official search, with a free key from your own Google account that stays in your browser. What you search for goes to YouTube, and nowhere else. For the sound, the song's page plays the video in YouTube's own player, and the words and chords follow it. YouTube asks for that player to stay in view and at least 200 pixels wide and tall, so it can't be hidden or made smaller. <b>Listen to this video</b> hears the sound your tab is playing, with your permission each time, and discards it once the song is worked out. It listens to the end so that no words are missed, then opens the song by itself. For an instrumental it stops as soon as the chords bring nothing new. YouTube's terms limit copying, so use it only for your own practice. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to its player and search.</p>
   <h2>Your data</h2>
   <ul>
     <li>Recordings stay on your device and are never uploaded.</li>
