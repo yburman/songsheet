@@ -65,8 +65,8 @@ progress::-webkit-progress-bar { background: var(--raise); } progress::-webkit-p
 #doing { font-weight: 600; font-size: 1.125rem; margin-bottom: .75rem; } #progress .plain { padding: 0; margin-top: .5rem; }
 #step { color: var(--soft); margin-top: .6rem; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; } #online { color: var(--chord); } #none { color: var(--soft); }
-.second { width: 100%; min-height: 3.25rem; border-radius: 12px; border: 2px solid var(--chord); color: var(--chord); font-weight: 700; margin-bottom: .6rem; } #listen .help { margin-top: 0; } #listen p { color: var(--soft); margin-bottom: .75rem; } #listen a { color: var(--chord); font-weight: 600; } details[open] > summary { margin-bottom: .5rem; }
-#so-far { font-size: 1.25rem; font-weight: 700; color: var(--chord); margin-top: .75rem; min-height: 1.8rem; } #so-far:empty { display: none; }
+.second { width: 100%; min-height: 3.25rem; border-radius: 12px; border: 2px solid var(--chord); color: var(--chord); font-weight: 700; margin-bottom: .6rem; } #listen .help { margin-top: 0; } details[open] > summary { margin-bottom: .5rem; }
+#watch-screen { width: min(100%, 480px); aspect-ratio: 16 / 9; min-height: 200px; margin: 0 0 1rem; background: #000; } #watch-screen > * { display: block; width: 100%; height: 100%; border: 0; } #so-far { font-size: 1.25rem; font-weight: 700; color: var(--chord); margin-top: .75rem; min-height: 1.8rem; } #so-far:empty { display: none; }
 #ready { margin-top: 1rem; padding: 1rem; border-radius: 16px; background: var(--raise); } #ready h2 { font-size: 1.25rem; } #ready p { color: var(--soft); margin: .25rem 0 1rem; } #ready .primary { width: 100%; } #progress #ready .plain { display: block; margin: .5rem auto 0; }
 .check { display: flex; gap: .6rem; align-items: center; min-height: 44px; } .check input { accent-color: var(--chord); width: 1.15rem; height: 1.15rem; }
 #enough { margin: 1rem 0 0; }
@@ -185,6 +185,7 @@ footer { position: fixed; z-index: 2; bottom: 0; left: 0; right: 0; background: 
 /* Full screen: just the song */
 #smaller, #larger, #leave { display: none; min-width: 3.5rem; }
 .stage header, .stage #shapes, .stage #origin, .stage #note, .stage #source, .stage .track, .stage #speed, .stage #loop, .stage #show, .stage #pane-tab .bar, .stage #tab-origin { display: none; }
+.stage #source.need:not([hidden]) { display: flex; }
 .stage #smaller, .stage #larger, .stage #leave { display: block; } .stage #play { order: -1; }
 .stage #sheet, .stage #view-strum { padding-top: max(1.25rem, env(safe-area-inset-top)); }
 
@@ -220,5 +221,29 @@ dialog .primary { width: 100%; } dialog .done { margin-top: .75rem; } #arriving 
   .shape { width: 96px; } #sheet { --base: 1.3125rem; }
 }
 @media (max-height: 480px) { header { position: static; } .controls { margin-top: -.3rem; } }
+
+/* YouTube's player, beside the controls. Its rules: at least 200 by 200 pixels, always in view, never covered. */
+#video { width: 200px; height: 200px; background: #000; border-radius: 0; } #video > * { display: block; width: 100%; height: 100%; border: 0; }
+.video footer { display: grid; grid-template-columns: 200px minmax(0, 1fr); grid-template-rows: 1fr auto auto auto auto 1fr; gap: 0 1rem; padding: .5rem 1rem calc(.5rem + env(safe-area-inset-bottom)); }
+.video footer > * { grid-column: 2; min-width: 0; width: 100%; margin: 0 auto; } .video footer #video { grid-area: 1 / 1 / -1 / 2; align-self: center; width: 200px; }
+.video #source { grid-row: 2; } .video #pulse { grid-row: 3; } .video #track { grid-row: 4; } .video .controls { grid-row: 5; display: flex; }
+#player.video { padding-bottom: 15rem; }
+.docked dialog { margin-bottom: calc(var(--foot) + .5rem); max-height: calc(100dvh - var(--foot) - 1rem); border-radius: 20px; }
+.docked dialog::backdrop { bottom: var(--foot); right: var(--side); height: auto; width: auto; }
+@media (min-width: 900px) { #video, .video footer #video { width: 356px; } .video footer { grid-template-columns: 356px minmax(0, 1fr) 0; } }
+@media (max-width: 640px) {
+  .video footer { gap: 0 .75rem; padding-inline: .75rem; } .video #pulse { flex-direction: column; gap: .35rem; text-align: center; } .video #coming { min-width: 0; font-size: .9375rem; line-height: 1.3; min-height: 1.3em; } .video #count { flex-wrap: wrap; justify-content: center; }
+  .video .controls { flex-wrap: wrap; gap: .1rem .25rem; } .video .ctl { min-width: 2.25rem; padding: 0 .3rem; } .video #track { gap: .4rem; } .video #now { display: none; } .video #play { flex: none; }
+  footer #source.need:not([hidden]) { display: flex; } .video #source { gap: .1rem .6rem; line-height: 1.3; } .video #source .pill { height: auto; min-height: 40px; white-space: normal; padding: .3rem .8rem; }
+  .video:has(#source.need) #pulse, .video:has(#source.need) #track, .video:has(#source.need) .ctl { display: none; }
+}
+@media (max-width: 350px) { .video #count { display: none; } }
+@media (max-height: 480px) {
+  .video footer { left: auto; top: 0; width: calc(224px + env(safe-area-inset-right)); display: flex; flex-direction: column; justify-content: center; gap: .25rem; padding: .5rem calc(.75rem + env(safe-area-inset-right)) .5rem .75rem; border-top: 0; border-left: 1px solid var(--line); }
+  .video footer #video { width: 200px; flex: none; align-self: center; } .video #track, .video #count { display: none; } .video .controls { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin: 0; } .video .ctl { min-width: 2.75rem; }
+  .video #source { flex: none; font-size: .8125rem; } .video:has(#source.need) #pulse { display: none; }
+  #player.video { padding: 0 var(--side) 1rem 0; max-width: none; }
+  .docked dialog { margin: auto var(--side) .5rem auto; width: min(34rem, 100% - var(--side) - 1rem); }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 @media (max-width: 340px) { .tools { gap: .25rem; } .pill { padding: 0 .55rem; } .switch button { padding: 0 .4rem; } }

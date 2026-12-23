@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com https://api.github.com; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com https://api.github.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f2429">
@@ -51,10 +51,9 @@
     <fieldset id="hits" hidden><legend>In the chord database</legend><div id="found"></div></fieldset>
     <p id="match-help" class="help" aria-live="polite"></p>
     <div id="listen" hidden>
-      <div id="listen-steps"><p>To have AI listen to it, <a id="open-video" target="_blank" rel="noopener">open the video</a> in another tab, skip any adverts and pause it at the start. Then come back and press the button, choose that tab, and play the video from the beginning.</p>
-        <button id="listen-now" class="second" type="button">Listen to the video</button>
-        <label class="check"><input id="fast" type="checkbox"><span>I set the video to play at 2× speed, to save time</span></label></div>
+      <button id="listen-now" class="second" type="button">Listen to this video</button>
       <p id="listen-help" class="help"></p>
+      <label class="check" id="fast-line"><input id="fast" type="checkbox" checked><span>Play it at double speed. Untick for the most exact words and tab.</span></label>
     </div>
     <label id="drop"><b>Add an audio file</b><span id="file-name">Lets AI hear the chords, words, timing and strumming. It stays on your device.</span><input id="file" type="file" accept="audio/*,video/mp4"></label>
     <label id="sung" class="entry" hidden><span>Sung in</span><select id="language">
@@ -69,6 +68,7 @@
   <p id="arriving" role="status" hidden></p>
   <section id="progress" hidden>
     <p id="doing"></p>
+    <div id="watch" hidden><div id="watch-screen"></div></div>
     <progress id="bar" max="1" value="0" aria-label="Progress"></progress>
     <p id="step"></p>
     <p id="so-far" aria-label="Chords so far"></p>
@@ -110,7 +110,7 @@
   <p>A tab shows which string and fret to play, note by note. It is kept apart from the chords: a song can have either, or both side by side.</p>
   <ul>
     <li><b>Arranged tabs</b> are there at once. The app builds them from the chords and the rhythm it heard. They fit the song, but they are not what the musicians play. Songs without a guitar, such as piano ballads, keep this one.</li>
-    <li><b>Heard tabs</b> replace them a little later when there is a guitar in the recording. AI pulls the guitar out of the band and writes down its notes. In a test with four guitar clips mixed into other songs, it got about 87% of the notes right at normal speed and 67% when the video played at double speed. Real songs with several guitars will be harder, so expect to fix notes by ear.</li>
+    <li><b>Heard tabs</b> replace them a little later when there is a guitar in the recording. AI pulls the guitar out of the band and writes down its notes. In a test with four guitar clips mixed into other songs, it got about 87% of the notes right at normal speed and 67% at double speed. Real songs with several guitars will be harder, so expect to fix notes by ear.</li>
     <li><b>Your own tabs</b> are shown as written. The app doesn't check them.</li>
   </ul>
   <h2>What is ordinary signal processing</h2>
@@ -122,7 +122,7 @@
   <h2>What is an estimate</h2>
   <ul><li><b>Strumming.</b> The hits are measured, then averaged into one pattern for the whole song. Whether each is a down or an up stroke is not heard. It follows the usual habit of a hand that keeps swinging: down on the beat, up in between. Drums can add hits the guitar doesn't play.</li></ul>
   <h2>YouTube</h2>
-  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. <b>Listen to the video</b> hears the sound of a YouTube tab you choose, with your permission each time, and discards it once the song is worked out. It can't tell an advert from the song, so skip those first. YouTube's terms limit copying, so use it only for your own practice.</p>
+  <p>YouTube's rules don't let apps download its videos or take their sound, so the app only reads the video's title from a link and looks the song up. For the sound, the song's page plays the video in YouTube's own player, and the words and chords follow it. YouTube asks for that player to stay in view and at least 200 pixels wide and tall, so it can't be hidden or made smaller. <b>Listen to this video</b> hears the sound your tab is playing, with your permission each time, and discards it once the song is worked out. It plays at double speed to save time, and tells you when the chords have stopped bringing anything new. YouTube's terms limit copying, so use it only for your own practice. YouTube's <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a> apply to its player.</p>
   <h2>Your data</h2>
   <ul>
     <li>Recordings stay on your device and are never uploaded.</li>
@@ -178,6 +178,7 @@
   </section>
   <section id="view-strum" role="tabpanel" aria-labelledby="tab-strum" hidden></section>
   <footer>
+    <div id="video" hidden></div>
     <div id="source" hidden></div>
     <div id="pulse"><div id="count" aria-hidden="true"></div><span id="coming"></span></div>
     <div class="track" id="track"><span id="now">0:00</span><input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Position in song"><span id="total"></span></div>

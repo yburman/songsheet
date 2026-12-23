@@ -4,7 +4,7 @@ export const sources = {
   // Chords by title and artist come from the chord database instead: see src/songbook.
   file: { name: "Audio file", getAudio: async (file) => file },
   // YouTube's developer policies forbid downloading its content (III.E.1) and separating out the
-  // sound (III.I.7), so a link only tells us which song it is.
+  // sound (III.I.7), so a link names the song and plays in YouTube's own player.
   youtube: { name: "YouTube", getAudio: null },
 };
 

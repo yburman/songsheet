@@ -13,6 +13,40 @@ export function filePlayer(blob, { onChange, onError }) {
   };
 }
 
+let api;
+function loadApi() {
+  api ??= new Promise((resolve, reject) => {
+    window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+    const s = document.createElement("script");
+    s.src = "https://www.youtube.com/iframe_api";
+    s.onerror = () => { api = null; s.remove(); reject(new Error("YouTube could not be reached.")); };
+    document.head.append(s);
+  });
+  return api;
+}
+
+/** YouTube's official player, shown in `holder` and left untouched. */
+export async function youtubePlayer(id, holder, { onChange, onError, controls = 1 }) {
+  const YT = await loadApi(), spot = document.createElement("div");
+  holder.replaceChildren(spot);
+  const player = await new Promise((resolve, reject) => {
+    const p = new YT.Player(spot, {
+      videoId: id, width: "100%", height: "100%", playerVars: { playsinline: 1, rel: 0, controls },
+      events: {
+        onReady: () => resolve(p), onStateChange: onChange,
+        onError: ({ data }) => { const e = [101, 150].includes(data) ? "The owner of this video doesn't allow it to play on other sites." : "YouTube could not play this video."; reject(new Error(e)); onError(e); },
+      },
+    });
+  });
+  return {
+    play: () => player.playVideo(), pause: () => player.pauseVideo(),
+    get time() { return player.getCurrentTime() || 0; }, get length() { return player.getDuration() || 0; }, get speed() { return player.getPlaybackRate?.() || 1; }, get running() { return player.getPlayerState() === 1; }, get ended() { return player.getPlayerState() === 0; },
+    get paused() { return ![1, 3].includes(player.getPlayerState()); },
+    seek: (t) => player.seekTo(t, true), rate: (r) => player.setPlaybackRate(r),
+    close: () => { player.destroy(); holder.replaceChildren(); },
+  };
+}
+
 /** No sound: keeps time so the page still follows along when the recording isn't on this device. */
 export function silentPlayer(duration, { onChange }) {
   let from = 0, since = null, speed = 1;
@@ -27,7 +61,7 @@ export function silentPlayer(duration, { onChange }) {
 }
 
 /**
- * Players report their time in steps. This fills in the moments between,
+ * Players report their time in steps, and YouTube's arrives late and uneven. This fills in the moments between,
  * and eases small differences away, so whatever follows the music moves evenly.
  */
 export function steady(player) {

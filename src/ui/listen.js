@@ -1,27 +1,25 @@
-// Hears a video while it plays in another tab, through the browser's own tab sharing. Nothing is downloaded from YouTube,
+// Hears a video while it plays in this tab, through the browser's own tab sharing. Nothing is downloaded from YouTube,
 // and the sound is thrown away once the chords are worked out.
 import { LONGEST, Problem, RATE } from "../analysis/audio.js";
 import { heardEnough } from "../analysis/enough.js";
 import { startHearing } from "../analysis/index.js";
 import { stretcher } from "../analysis/stretch.js";
+import { youtubePlayer } from "./players.js";
 import tap from "./tap.worklet.js?url";
 
-const LEAST = 20, FULL = 44100; // seconds, and samples a second
-const GAP = 1, OVER = 5, QUIET = 1e-4; // seconds of silence that mean a pause, and that mean the end, and what counts as silence
+const LEAST = 20, FULL = 44100, HOLD = 1000; // seconds, samples a second, and ms that sound waits to be sure the video was really moving
 /** Only Chrome, Edge and their relatives on a computer can share a tab's sound. */
 export const canListen = () => !!navigator.mediaDevices?.getDisplayMedia && !!window.MediaRecorder && navigator.userAgentData?.mobile === false && navigator.userAgentData.brands.some((b) => b.brand === "Chromium");
 
-/** Asks which tab to hear. Has to be called straight from a press of a button. */
+/** Asks to share this tab. Has to be called straight from a press of a button. */
 export async function shareTab() {
-  const controller = window.CaptureController ? new CaptureController() : undefined;
   let stream;
   try {
-    controller?.setFocusBehavior?.("focus-captured-surface"); // go to the video, to press play
     stream = await navigator.mediaDevices.getDisplayMedia({
-      ...(controller && { controller }), video: { frameRate: 1, displaySurface: "browser" }, selfBrowserSurface: "exclude", surfaceSwitching: "exclude", systemAudio: "exclude",
+      video: { frameRate: 1 }, preferCurrentTab: true, systemAudio: "exclude",
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
     });
-  } catch { throw new Problem("The app needs you to share the video's tab, so it can hear it. Press the button again, pick the YouTube tab and choose Share."); }
+  } catch { throw new Problem("The app needs you to share this tab, so it can hear the video. Press the button again and choose Share."); }
   if (!stream.getAudioTracks().length) {
     stream.getTracks().forEach((t) => t.stop());
     throw new Problem("The tab was shared without its sound. Press the button again and turn on “Also share tab audio”.");
@@ -48,15 +46,14 @@ function joined(parts) {
 }
 
 /**
- * Works a song out while it plays in the shared tab. `speed` is how fast the person set the video to play.
- * Listening begins with the first sound and ends when it stays quiet.
- * `onHeard({ seconds, chords, enough, waiting })` reports what is known so far. `ready(finish)` hands over a way to stop early.
- * Resolves to { hearing, part, sound }: the analysis to finish, whether the song may have been cut short,
- * and the sound itself for finding the guitar.
+ * Plays the video from the start, faster than normal if `speed` says so, and works the song out while it plays.
+ * `onHeard({ seconds, length, chords, enough, waiting })` reports what is known so far. `ready(finish)` hands over a way to stop early.
+ * Resolves to { hearing, offset, part, sound }: the analysis to finish, the video's time at the start of what was heard,
+ * whether the song was cut short, and the sound itself for finding the guitar.
  */
-export async function listen(stream, { speed, language, onHeard, signal, ready }) {
+export async function listen(stream, id, holder, { speed, language, onHeard, signal, ready }) {
   const context = new AudioContext({ sampleRate: FULL }), hearing = startHearing({ language, signal });
-  let timer = 0, finished = false;
+  let player = null, timer = 0, finished = false;
   try {
     await context.audioWorklet.addModule(tap);
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
@@ -65,51 +62,57 @@ export async function listen(stream, { speed, language, onHeard, signal, ready }
     await context.resume();
     const result = await new Promise((resolve, reject) => {
       signal.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError")));
-      const left = [], right = [], halve = halver(), slow = stretcher(speed, RATE), asked = performance.now();
-      let taken = 0, quiet = [], hushed = 0, loud = 0, closing = false, checked = 0;
-      let known = { chords: [], enough: false }, looking = false, looked = 0;
-      const seconds = () => (taken / FULL) * speed;
-      const keep = (l, r) => {
-        left.push(l); right.push(r);
-        taken += l.length;
-        const mono = new Float32Array(l.length);
-        for (let i = 0; i < l.length; i++) mono[i] = (l[i] + r[i]) / 2;
-        hearing.add(slow.push(halve(mono)));
-      };
-      const finish = (part) => {
-        if (closing) return;
-        if (seconds() < LEAST) return reject(new Problem("Too little of the video was heard. Let it play for at least 20 seconds."));
-        closing = true;
-        resolve({ hearing, part, sound: { left: joined(left), right: joined(right), speed } });
-      };
-      const check = () => {
-        const at = performance.now();
-        if (closing || at - checked < 50) return;
-        checked = at;
-        const still = at - loud > GAP * 1000;
-        if (seconds() > LONGEST - 5) return finish(true);
-        if (seconds() >= LEAST && at - loud > OVER * 1000) return finish(false);
-        if (!taken && at - asked > 120_000) return reject(new Problem("No sound came from that tab. Check that the video is playing and isn't muted, then try again."));
-        if (taken && !looking && at - looked > 3000) {
-          looking = true;
-          hearing.sketch().then((s) => { if (s) known = { enough: known.enough, ...heardEnough(s.chords, s.upTo) }; }).catch(() => {}).finally(() => { looking = false; looked = performance.now(); });
-        }
-        onHeard({ ...known, seconds: seconds(), waiting: still });
-      };
-      node.port.onmessage = ({ data: [l, r] }) => {
-        if (closing) return;
-        if (l.some((x) => Math.abs(x) > QUIET) || r.some((x) => Math.abs(x) > QUIET)) {
-          loud = performance.now();
-          // A short silence belongs to the song. A longer one was the video pausing or loading, and is left out.
-          if (hushed <= GAP * FULL) for (const [a, b] of quiet) keep(a, b);
-          quiet = []; hushed = 0;
-          keep(l, r);
-        } else if (taken) { hushed += l.length; if (hushed <= GAP * FULL) quiet.push([l, r]); }
-        check(); // timers run slowly while this tab is in the background, but messages don't
-      };
-      ready(() => finish(true));
-      stream.getAudioTracks()[0].addEventListener("ended", () => finish(true));
-      timer = setInterval(check, 500);
+      const onError = (m) => reject(new Problem(m));
+      youtubePlayer(id, holder, { onChange: () => {}, onError, controls: 0 }).then((p) => {
+        if (signal.aborted) return p.close();
+        player = p;
+        const left = [], right = [], halve = halver(), asked = performance.now();
+        let waiting = [], slow = null, taken = 0, offset = -Infinity, last = p.time, moved = -Infinity, moves = [], closing = false;
+        let known = { chords: [], enough: false }, looking = false, looked = 0;
+        const seconds = () => (taken / FULL) * (slow?.speed ?? 1);
+        const keep = (l, r) => {
+          // The player settles on its speed once it plays, and may not offer the one we asked for.
+          slow ??= { speed: p.speed, ...stretcher(p.speed, RATE) };
+          left.push(l); right.push(r);
+          taken += l.length;
+          const mono = new Float32Array(l.length);
+          for (let i = 0; i < l.length; i++) mono[i] = (l[i] + r[i]) / 2;
+          hearing.add(slow.push(halve(mono)));
+        };
+        // An advert or a pause to load holds the video's own clock still. Sound from such moments is left out, so the rest stays in step.
+        const live = (w) => moves.some((m) => m > w.at - 150 && m < w.at + 350);
+        const finish = () => {
+          if (closing) return;
+          for (const w of waiting) if (live(w)) keep(w.l, w.r);
+          waiting = [];
+          if (seconds() < LEAST) return reject(new Problem("Too little of the video was heard. Let it play for at least 20 seconds."));
+          closing = true;
+          resolve({ hearing, offset: Math.round(offset * 100) / 100, part: !p.ended && p.length - p.time > 15, sound: { left: joined(left), right: joined(right), speed: slow.speed } });
+        };
+        node.port.onmessage = ({ data: [l, r] }) => { if (!closing) waiting.push({ at: performance.now(), l, r }); };
+        ready(finish);
+        stream.getAudioTracks()[0].addEventListener("ended", finish);
+        p.rate(speed);
+        p.play();
+        timer = setInterval(() => {
+          const t = p.time, at = performance.now();
+          if (t !== last) { moved = at; last = t; moves.push(at); while (moves[0] < at - 3000) moves.shift(); p.speed !== speed && !taken && p.rate(speed); }
+          const running = p.running && t > 0 && at - moved < 900;
+          while (waiting.length && at - waiting[0].at > HOLD) {
+            const w = waiting.shift();
+            if (live(w)) keep(w.l, w.r);
+          }
+          // The player reports its time a little late, never early, so the largest difference is the closest.
+          if (running && taken && seconds() < 20) offset = Math.max(offset, t - seconds() - (waiting.reduce((n, w) => n + w.l.length, 0) / FULL) * slow.speed);
+          if (p.ended || seconds() > LONGEST - 5) return finish();
+          if (!taken && at - asked > 90_000) return reject(new Problem("The video didn't start playing. Reload the page and try again."));
+          if (!looking && at - looked > 3000) {
+            looking = true;
+            hearing.sketch().then((s) => { if (s) known = { enough: known.enough, ...heardEnough(s.chords, s.upTo) }; }).catch(() => {}).finally(() => { looking = false; looked = performance.now(); });
+          }
+          onHeard({ ...known, seconds: seconds(), length: p.length, waiting: !running });
+        }, 50);
+      }, (e) => onError(e.message));
     });
     finished = true;
     return result;
@@ -118,5 +121,6 @@ export async function listen(stream, { speed, language, onHeard, signal, ready }
     if (!finished) hearing.stop();
     stream.getTracks().forEach((t) => t.stop());
     context.close().catch(() => {});
+    player?.close();
   }
 }

@@ -9,7 +9,7 @@ import { chordName, easiestCapo, keyName, same, shape, speller, voicings } from 
 import { diagram } from "./diagram.js";
 import { $, boxOpen, button, clock, closeBox, done, el, field, openBox, sureButton, svg } from "./dom.js";
 import { findGuitar, news, state as guitar } from "./guitar.js";
-import { filePlayer, silentPlayer, steady } from "./players.js";
+import { filePlayer, silentPlayer, steady, youtubePlayer } from "./players.js";
 import { sendBox } from "./send.js";
 import { pluckChord } from "./sound.js";
 import { drawTab, playLine, tabBox } from "./tab.js";
@@ -41,7 +41,7 @@ export async function openSong(id, { addRecording, forget }) {
   head();
   relay();
   tab("chords");
-  usePlayer(audio ? "file" : "silent");
+  usePlayer(best());
   window.scrollTo(0, 0);
 }
 
@@ -52,6 +52,7 @@ export function closeSong() {
   saveNow();
   player?.close();
   player = song = null;
+  dock(false);
   $("player").hidden = true;
   playing(false);
 }
@@ -114,7 +115,7 @@ function drawOrigin() {
       }));
     }
   } else {
-    if (chart.part) more.push(` Listening stopped at ${clock(chart.duration)}. If the song goes on after that, add it again and let it play to the end.`);
+    if (chart.part) more.push(` Only the first ${clock(chart.duration)} of this song was heard. Add it again and keep listening to get the rest.`);
   }
   if (timed && book?.agree) kids.push(el("b", "", "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);
   else if (timed) kids.push(el("b", "", "Heard by AI, so expect some mistakes."), book ? " The chord database has a chart under this name, but it doesn't fit your recording, so it wasn't used." : "");
@@ -180,9 +181,15 @@ function arrange() {
   drawTab(tab, view.capo || view.shift);
   drawGuitar();
 }
-/** Tells the tab's own pane how much room the bars above and below leave. */
-function measure() { for (const [n, e] of [["head", "header"], ["foot", "footer"]]) $("player").style.setProperty(`--${n}`, `${document.querySelector(`#player ${e}`).offsetHeight}px`); }
+/** Tells the tab's own pane and the boxes how much room the bars leave. On a phone held sideways, the video's bar is at the side. */
+const sideways = matchMedia("(max-height: 480px)");
+function measure() {
+  const foot = document.querySelector("#player footer"), side = mode === "video" && sideways.matches;
+  for (const [n, size] of [["head", document.querySelector("#player header").offsetHeight], ["foot", side ? 0 : foot.offsetHeight], ["side", side ? foot.offsetWidth : 0]]) document.documentElement.style.setProperty(`--${n}`, `${size}px`);
+}
 addEventListener("resize", () => song && measure());
+/** Makes room for YouTube's player. Its rules ask that nothing ever covers it, so boxes open beside it. */
+function dock(on) { $("video").hidden = !on; $("player").classList.toggle("video", on); document.documentElement.classList.toggle("docked", on); }
 /** How the search for the guitar is going, above the tab. */
 function drawGuitar() {
   const now = song && guitar.get(song.id);
@@ -313,8 +320,10 @@ function editBox() {
     e.preventDefault();
     const youtube = link.input.value.trim() ? videoId(link.input.value) : null;
     if (link.input.value.trim() && !youtube) { error.textContent = "That doesn't look like a YouTube link."; return; }
+    const moved = youtube !== song.youtube;
     Object.assign(song, { title: title.input.value.trim() || song.title, artist: artist.input.value.trim(), youtube });
     chart.lyrics = words.input.value;
+    if (moved) { chart.offset = 0; delete view.sound; usePlayer(best()); }
     head();
     relay();
     saveSoon();
@@ -344,6 +353,14 @@ function optionsBox() {
   larger.setAttribute("aria-label", "Larger text");
   list.append(el("div", "line", "Text size", el("span", "", smaller, larger)));
   list.append(row(chart.tab ? "Edit guitar tab" : "Add guitar tab", "", openTab));
+  const sounds = [audio && ["file", "Recording"], song.youtube && ["video", "YouTube"], ["silent", "Off"]].filter(Boolean);
+  if (sounds.length > 1) {
+    const from = el("div", "switch", ...sounds.map(([m, text]) => { const b = button("", text, () => { view.sound = m; saveSoon(); usePlayer(m); optionsBox(); }); b.setAttribute("aria-pressed", mode === m); return b; }));
+    from.setAttribute("role", "group");
+    from.setAttribute("aria-label", "Sound from");
+    list.append(el("div", "line", "Sound", from));
+  } else list.append(row("Add a YouTube link for sound", "", editBox));
+  if (mode === "video") list.append(row("Line up with the video", "", () => { closeBox(); lining = true; drawSource(); }));
   if (!audio) list.append(recording);
   list.append(row("Edit song and lyrics", "", editBox), row("Send to another device", "", () => sendBox({ ...song, chart: { ...chart, view: { ...view } } })));
   if (song.youtube) list.append(Object.assign(el("a", "", "Open on YouTube"), { href: `https://www.youtube.com/watch?v=${song.youtube}`, target: "_blank", rel: "noopener" }));
@@ -474,20 +491,42 @@ function drawStrum() {
 
 /* ---------- Playback ---------- */
 
-const now = () => (player ? Math.max(0, clockwork.time) : 0);
-const seek = (t) => { player?.seek(Math.max(0, t)); clockwork?.jump(); };
+/** The video's time when the song's own clock starts. */
+const offset = () => (mode === "video" ? chart.offset || 0 : 0);
+const now = () => (player ? Math.max(0, clockwork.time - offset()) : 0);
+const seek = (t) => { player?.seek(Math.max(0, t + offset())); clockwork?.jump(); };
+/** What this song plays unless the person chose otherwise: their recording, then YouTube, then nothing. */
+const best = () => { const can = [audio && "file", song.youtube && "video", "silent"].filter(Boolean); return can.includes(view.sound) ? view.sound : can[0]; };
+let lining = false, stuck = 0; // whether the line-up buttons show, and the wait for a video that didn't start
 
-function usePlayer(want) {
-  const at = ++opened, events = { onChange: changed, onError: (m) => at === opened && note(m) };
+async function usePlayer(want) {
+  const { id } = song, at = ++opened, events = { onChange: changed, onError: (m) => at === opened && note(m) };
   player?.close();
+  player = null;
+  playing(false);
+  clearTimeout(stuck);
   mode = want;
+  lining = false;
+  glided = { t: 0, rest: 0 };
+  dock(want === "video");
+  $("play").disabled = true;
   $("track").hidden = $("loop").hidden = $("pulse").hidden = !isTimed(chart);
   drawSource();
-  player = want === "file" ? filePlayer(audio, events) : silentPlayer(chart.duration, events);
+  let next;
+  try {
+    next = want === "file" ? filePlayer(audio, events) : want === "video" ? await youtubePlayer(song.youtube, $("video"), events) : silentPlayer(chart.duration, events);
+  } catch (e) {
+    if (at !== opened) return;
+    await usePlayer(audio ? "file" : "silent");
+    if (song?.id === id) note(`${e.message} The page can still scroll without sound.`);
+    return;
+  }
+  if (at !== opened) return next.close();
+  player = next;
   clockwork = steady(player);
   player.rate(speed);
   clockwork.rate(speed);
-  playing(false);
+  $("play").disabled = false;
   measure();
   tick();
 }
@@ -505,11 +544,25 @@ async function addSound(file) {
   try { await library.setAudio(song.id, audio); } catch (e) { note(e.message); }
   usePlayer("file");
 }
-/** The line above the controls, when there is no sound to play. */
+/** The line above the controls: lining up with the video, or what to do when there is no sound. */
 function drawSource() {
-  $("source").hidden = mode === "file";
-  $("source").replaceChildren(...(mode === "file" ? [] : !isTimed(chart) ? [el("span", "", "Play scrolls the page."), picker(hasChords(chart) ? "Add a recording to check and time this" : "Add a recording to get chords", addSound)]
-    : [el("span", "", "No recording on this device. Play scrolls silently."), picker("Add recording", addSound)]));
+  const kids = [];
+  if (lining) {
+    const nudge = (d) => () => { chart.offset = Math.round(((chart.offset || 0) + d) * 100) / 100; saveSoon(); tick(); };
+    const first = button("pill", "First chord is now", () => { if (player) { chart.offset = Math.round((player.time - chart.chords[0].start) * 100) / 100; saveSoon(); tick(); } });
+    const sooner = button("plain", "Earlier", nudge(-0.2)), later = button("plain", "Later", nudge(0.2));
+    sooner.setAttribute("aria-label", "Move the chords earlier");
+    later.setAttribute("aria-label", "Move the chords later");
+    kids.push(el("span", "", "Play the video, and press this when you hear the first chord."), first, ...(isTimed(chart) ? [sooner, later] : []), button("plain", "Done", () => { lining = false; drawSource(); }));
+  } else if (mode === "silent") {
+    kids.push(el("span", "", "No sound. Play scrolls the page."));
+    if (!song.youtube) kids.push(button("inline", "Add a YouTube link", editBox));
+    kids.push(picker("Add a recording", addSound));
+  }
+  $("source").classList.toggle("need", lining);
+  $("source").replaceChildren(...kids);
+  $("source").hidden = !kids.length;
+  measure();
 }
 
 function find(list, t, start) {
@@ -584,10 +637,13 @@ function tabLine(t) {
 /** Glide so that the point being played stays at the same height, moving with the music instead of jumping from line to line. */
 let drift = null; // where the page is, more finely than the browser tells
 function follow(here, next, part) {
+  const top = here.getBoundingClientRect().top + scrollY, down = next && !next.hidden ? next.getBoundingClientRect().top + scrollY : top + here.offsetHeight;
+  glideTo(top + (down - top) * Math.min(1, Math.max(0, part)));
+}
+function glideTo(y) {
   const at = performance.now();
   if (Date.now() - scrolledAt < 4000) { drift = null; return; }
-  const top = here.getBoundingClientRect().top + scrollY, down = next && !next.hidden ? next.getBoundingClientRect().top + scrollY : top + here.offsetHeight;
-  const want = Math.max(0, Math.min(document.documentElement.scrollHeight - innerHeight, top + (down - top) * Math.min(1, Math.max(0, part)) - innerHeight * 0.38));
+  const want = Math.max(0, Math.min(document.documentElement.scrollHeight - innerHeight, y - innerHeight * 0.38));
   if (!drift || Math.abs(drift.y - scrollY) > 3) drift = { y: scrollY, at };
   const gone = Math.min(0.1, (at - drift.at) / 1000);
   drift.y += (want - drift.y) * (1 - Math.exp(-3 * gone));
@@ -621,11 +677,16 @@ function pulse(t, paused, c) {
   $("coming").textContent = n >= 0 && left <= 2 * meter ? `${c >= 0 ? `${name(shown[c])}, then ` : ""}${name(shown[n])} in ${left}` : c >= 0 ? name(shown[c]) : "";
 }
 
-/** With no real timing, just move the page along evenly at an easy pace. */
+/** With no real timing, just move the page along evenly: over the length of the video if there is one, or at an easy pace. */
 let glided = { t: 0, rest: 0 };
 function glide(t, paused) {
   const gone = t - glided.t, whole = chart.duration;
   glided.t = t;
+  if (mode === "video") {
+    if (paused || !player.length || $("view-chords").hidden) { drift = null; return; }
+    const { top, height } = $("panes").getBoundingClientRect(), pad = parseFloat(getComputedStyle($("pane-chords").hidden ? $("pane-tab") : $("sheet")).paddingBottom);
+    return glideTo(top + scrollY + (height - pad) * Math.min(1, t / Math.max(1, player.length - offset())));
+  }
   if (paused || gone <= 0 || gone > 1 || Date.now() - scrolledAt < 4000 || $("view-chords").hidden) return;
   glided.rest += (gone * $("panes").offsetHeight) / whole;
   const step = Math.floor(glided.rest); // browsers only scroll by whole pixels
@@ -647,16 +708,30 @@ function playing(on) {
 }
 function changed() {
   const on = player && !player.paused;
+  if (on && mode === "video" && !lining && !$("source").hidden && player.running) drawSource();
   playing(!!on);
   if (on && !running) { running = true; frame(); } else tick();
 }
 
-const pressPlay = () => (player?.paused ? player.play() : player?.pause());
+function pressPlay() {
+  if (!player?.paused) return player?.pause();
+  player.play();
+  // Some phones only start a video that was tapped itself.
+  const mine = player;
+  clearTimeout(stuck);
+  if (mode === "video") stuck = setTimeout(() => {
+    if (player !== mine || !mine.paused || mine.time > 0 || lining) return;
+    $("source").replaceChildren(el("span", "", "Tap the video itself to start it."));
+    $("source").classList.add("need");
+    $("source").hidden = false;
+    measure();
+  }, 3000);
+}
 $("play").onclick = pressPlay;
 $("seek").oninput = () => { seek(+$("seek").value); scrolledAt = 0; };
 for (const e of ["wheel", "touchmove"]) addEventListener(e, () => (scrolledAt = Date.now()), { passive: true });
 
-const SPEEDS = [1, 0.75, 0.5];
+const SPEEDS = [1, 0.75, 0.5]; // YouTube's player only offers these below full speed
 function setSpeed(s) {
   speed = s;
   player?.rate(s);
