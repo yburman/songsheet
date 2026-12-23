@@ -5,7 +5,7 @@ import * as library from "../data/library.js";
 import { videoId } from "../sources.js";
 import { arrangeTab } from "../tab/arrange.js";
 import { BARS } from "../tab/write.js";
-import { capoOptions, chordName, keyName, same, shape, speller, voicings } from "../theory.js";
+import { capoOptions, chordName, fingerings, INTERVALS, keyName, same, shared, speller, voicings } from "../theory.js";
 import { diagram } from "./diagram.js";
 import { $, boxOpen, button, clock, closeBox, done, el, field, openBox, sureButton, svg } from "./dom.js";
 import { findGuitar, news, state as guitar } from "./guitar.js";
@@ -16,6 +16,7 @@ import { drawTab, playLine, tabBox } from "./tab.js";
 
 let song = null, chart = null, sheet = [], view = null, useRecording = null, removeSong = null;
 let shown = [];       // the shape for each chord, or null where simplifying made it a repeat
+let plan = [];        // what to finger for each chord, with easier stand-ins (see fingerings)
 let marks = [];       // elements for each chord
 let rows = [], loop = null, scrolledAt = 0;
 let live = { chord: -1, row: -1, slot: -1 };
@@ -31,6 +32,7 @@ export async function openSong(id, { addRecording, forget }) {
   removeSong = forget;
   chart = song.chart;
   view = { capo: 0, shift: 0, simple: false, ...chart.view };
+  delete view.show; // every song opens on its chords, with the tab one tap away
   loop = null;
   const sound = await library.getAudio(id).catch(() => null);
   if (mine !== opened) return;
@@ -131,8 +133,8 @@ const shortKey = (k) => k.replace(" major", "").replace(" minor", "m");
 
 function render() {
   let last = null;
-  shown = chart.chords.map((c) => {
-    const s = shape(c, bend(), view.simple);
+  plan = fingerings(chart.chords, bend(), view.simple, view.swaps);
+  shown = plan.map(({ s }) => {
     if (same(s, last)) return null;
     return (last = s);
   });
@@ -156,17 +158,15 @@ function render() {
   tick();
 }
 
-/** Chords and tab sit side by side when the song has both. With only one of them, that one gets the page to itself. */
+/** A song with both opens on its chords. The tab can be shown beside them or alone. */
 function arrange() {
   made = null;
   if (!chart.tab && isTimed(chart)) {
-    const shapes = chart.chords.map((c) => shape(c, bend(), view.simple));
-    const tab = arrangeTab(chart, (i) => voicings(shapes[i], view.simple)[0], (i) => name(shapes[i]));
+    const tab = arrangeTab(chart, (i) => voicings(plan[i].s, view.simple)[0], (i) => name(plan[i].s));
     if (tab?.text) made = { source: "made", ...tab };
   }
   const tab = chart.tab ?? made, both = hasChords(chart) && !!tab;
-  // On a narrow screen an arranged tab would only push things around, so it waits behind its button.
-  const show = both ? view.show ?? (made && innerWidth < 900 ? "chords" : "both") : tab ? "tab" : "chords";
+  const show = both ? view.show ?? "chords" : tab ? "tab" : "chords";
   $("tab-chords").textContent = both ? "Chords & Tab" : tab ? "Tab" : "Chords";
   $("tab-strum").hidden = !hasChords(chart);
   $("add-tab").hidden = !!tab;
@@ -224,9 +224,20 @@ function drawShapes() {
   $("shapes").replaceChildren(...seen.map((s) => {
     const b = button("shape", name(s), () => chordBox(s));
     b.append(diagram(voicings(s, view.simple)[0]));
+    const { offer, instead, only } = standIns(s);
+    if (offer) b.append(el("small", "", `or ${name(offer)}`));
+    else if (only) b.append(el("small", "", `for ${name(instead[0].was)}`));
     b.shape = s;
     return b;
   }));
+}
+
+/** The easier chord on offer for a shape, and the chords it already stands in for, each with its name in the recording. */
+function standIns(s) {
+  const here = plan.flatMap((p, i) => (same(p.s, s) ? [{ was: p.instead, offer: p.easier, recorded: chordName(chart.chords[i]) }] : []));
+  const instead = here.filter((h, i) => h.was && here.findIndex((o) => o.was && o.recorded === h.recorded) === i), offered = here.find((h) => h.offer);
+  const only = here.every((h) => h.was); // false when the song also has this chord itself
+  return { offer: offered?.offer, recorded: offered?.recorded, instead, only };
 }
 
 function chordTag(i) {
@@ -272,8 +283,7 @@ function drawSheet() {
 /* ---------- Boxes: capo, key, chord, song details ---------- */
 
 function capoBox() {
-  const shifted = chart.chords.map((c) => ({ ...c, root: (c.root + view.shift + 12) % 12, bass: (c.bass + view.shift + 12) % 12 }));
-  const { capo } = view, options = capoOptions(shifted, view.simple).slice(0, 3), neck = el("div", "neck");
+  const { capo } = view, options = capoOptions(chart.chords, view.simple, { shift: view.shift, swaps: view.swaps }).slice(0, 3), neck = el("div", "neck");
   for (let f = 0; f <= 11; f++) {
     const b = button("", "", () => { change({ capo: f }); capoBox(); $("box").querySelectorAll(".neck button")[f].focus(); });
     b.append(el("span", "", String(f)));
@@ -314,7 +324,21 @@ function chordBox(s) {
     b.setAttribute("aria-label", `Hear ${name(s)}, version ${i + 1}`);
     return b;
   }));
-  openBox(el("h2", "", name(s)), el("p", "", `Tap a diagram to hear it.${view.capo ? " Fret numbers count from the capo." : ""}`), ways, done());
+  const { offer, recorded, instead, only } = standIns(s), swaps = view.swaps ?? [], more = [];
+  if (offer) {
+    const v = voicings(offer)[0], hear = button("", "", () => pluckChord(v, view.capo));
+    hear.append(diagram(v), name(offer));
+    hear.setAttribute("aria-label", `Hear ${name(offer)}`);
+    const common = shared(s, offer), of = INTERVALS[s.q].length;
+    more.push(el("div", "easier", hear, el("div", "", el("h3", "", `Easier: ${name(offer)}`),
+      el("p", "", `It has ${common === of ? `all ${of}` : `${common} of the ${of}`} notes of ${name({ ...s, bass: s.root })}, so it should fit here. Let your ear decide.`),
+      button("pill on", `Use ${name(offer)} in this song`, () => { change({ swaps: [...swaps, recorded] }); chordBox(offer); }))));
+  }
+  for (const { was, recorded: r } of instead) {
+    more.push(el("div", "easier", el("div", "", el("p", "", `${name(s)} ${only ? "" : "also "}stands in for ${name(was)}, which is harder to play.${view.simple ? " Choose Original to see it." : ""}`),
+      ...(view.simple ? [] : [button("pill", `Go back to ${name(was)}`, () => { change({ swaps: swaps.filter((x) => x !== r) }); chordBox(was); })]))));
+  }
+  openBox(el("h2", "", name(s)), el("p", "", `Tap a diagram to hear it.${view.capo ? " Fret numbers count from the capo." : ""}`), ways, ...more, done());
 }
 
 function editBox() {

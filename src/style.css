@@ -100,8 +100,9 @@ header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: .
 .switch button { padding: 0 .8rem; border-radius: 17px; color: var(--soft); font-weight: 600; }
 .switch [aria-pressed=true] { background: var(--text); color: var(--bg); }
 
-#shapes { display: flex; gap: .25rem; overflow-x: auto; padding: .9rem 1rem .5rem; scrollbar-width: none; }
+#shapes { display: flex; align-items: flex-start; gap: .25rem; overflow-x: auto; padding: .9rem 1rem .5rem; scrollbar-width: none; }
 .shape { flex: none; width: 84px; padding: .4rem .25rem; border-radius: 10px; text-align: center; font-weight: 700; }
+.shape small { display: block; margin-top: .1rem; color: var(--soft); font-size: .8125rem; font-weight: 600; }
 .shape.on { background: var(--panel); color: var(--chord); }
 .diagram { width: 100%; }
 .diagram .g { stroke: #55808a; stroke-width: 1; } .diagram .nut { stroke: var(--text); stroke-width: 3; stroke-linecap: butt; }
@@ -211,6 +212,8 @@ dialog .primary { width: 100%; } dialog .done { margin-top: .75rem; } #arriving 
 .capos span { font-weight: 700; color: var(--chord); white-space: pre-wrap; } .capos small { grid-column: 2; color: var(--soft); font-size: .875rem; }
 .capos [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--chord); }
 .best { color: var(--chord); font-weight: 600; padding: .8rem 0 0; }
+.easier { display: flex; align-items: center; gap: 1rem; margin-top: 1rem; padding: .9rem; border-radius: 12px; background: var(--raise); }
+.easier > button { flex: none; width: 96px; font-weight: 700; color: var(--chord); } .easier h3 { font-size: 1.0625rem; } .easier .pill:not(.on) { background: var(--line); }
 .ways { display: flex; gap: 1rem; overflow-x: auto; } .ways button { flex: none; width: 120px; font-size: .875rem; color: var(--soft); }
 @media (max-width: 480px) {
   .tools { gap: .4rem; } .pill { padding: 0 .75rem; font-size: .875rem; } .tools .switch { font-size: .875rem; } .switch button { padding: 0 .55rem; }

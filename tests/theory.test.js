@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { INTERVALS, STRINGS, voicings, shape, chordName, simplify, capoOptions, speller, keyName, fingers } from "../src/theory.js";
+import { INTERVALS, STRINGS, voicings, shape, chordName, simplify, easier, fingerings, shared, effort, capoOptions, speller, keyName, fingers } from "../src/theory.js";
 const mod = (n) => ((n % 12) + 12) % 12;
 const pcs = (v) => v.map((f, s) => (f < 0 ? null : mod(STRINGS[s] + f))).filter((x) => x !== null);
 
@@ -64,4 +64,29 @@ test("easiest capo and key names", () => {
   assert.equal(chordName({ root: 9, q: "", bass: 1 }, inC), "A/C#");
   assert.equal(chordName({ root: 1, q: "m", bass: 1 }, inE), "C#m");
   assert.equal(chordName({ root: 10, q: "", bass: 10 }, speller({ tonic: 2, minor: true })), "Bb");
+});
+test("easier chords for awkward ones", () => {
+  const at = (root, q, bass = root) => ({ root, q, bass }), name = (...a) => { const e = easier(...a); return e && chordName(e); };
+  assert.equal(name(at(11, "dim")), "G7");
+  assert.equal(name(at(11, "m7b5")), "Dm");
+  assert.equal(name(at(8, "dim7"), [9]), "E7"); // G#dim7 going to Am
+  assert.equal(name(at(1, "dim7"), [2]), "A7"); // C#dim7 going to Dm
+  assert.equal(name(at(0, "aug")), "C");
+  for (const q of ["", "m"]) for (let r = 0; r < 12; r++) assert.equal(easier(at(r, q)), null);
+  for (const s of [at(7, "7"), at(9, "m7"), at(0, "maj7"), at(0, "add9"), at(7, "", 11), at(2, "", 6)]) assert.equal(easier(s), null, chordName(s));
+  for (const q of ["dim", "dim7", "m7b5", "aug"]) for (let r = 0; r < 12; r++) {
+    const s = at(r, q), e = easier(s);
+    if (q === "m7b5" && !e) continue; // for a few, the stand-in would be a full barre chord, which is no easier
+    assert.ok(e && shared(s, e) >= INTERVALS[q].length - 1, `${chordName(s)}: ${e && chordName(e)}`);
+    assert.ok(voicings(e)[0].includes(0), `${chordName(s)}: ${chordName(e)} has no open string`);
+  }
+});
+test("easier chords in a song", () => {
+  const song = [[0, ""], [9, "dim7"], [7, ""], [9, "m7"]].map(([root, q], i) => ({ root, q, bass: root, start: i, end: i + 1 }));
+  const names = (...a) => fingerings(song, ...a).map((f) => chordName(f.s));
+  assert.deepEqual(names(0, false), ["C", "Adim7", "G", "Am7"]);
+  assert.equal(chordName(fingerings(song, 0, false)[1].easier), "D7");
+  assert.deepEqual(names(0, false, ["Adim7"]), ["C", "D7", "G", "Am7"]);
+  assert.deepEqual(names(0, true), ["C", "D7", "G", "Am"]);
+  assert.equal(chordName(fingerings(song, 0, true)[1].instead), "Adim7");
 });

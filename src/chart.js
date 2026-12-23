@@ -1,5 +1,5 @@
 // A chart is what gets saved for a song: what was heard, plus the reader's own lyrics and settings.
-// { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple, show }, book?, tab? }
+// { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple, swaps }, book?, tab? }
 // `tab` is a guitar tab kept beside the chords: { source: "pasted" | "ai", text }. A song can have a tab and no chords at all.
 // `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
 // `checked` tells whether the database chart's key matches the real recording's, the only sign that it belongs to the song.

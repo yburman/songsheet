@@ -156,21 +156,74 @@ export function effort(v) {
 const UNKNOWN = [9, 9, 9, 9, 9, 9];
 /** How hard a shape is in practice: mostly the full fingering, partly the easiest one offered, which players fall back on. */
 const hardness = (c, simple) => { const all = voicings(c, simple).map(effort); return all.length ? 0.7 * all[0] + 0.3 * Math.min(...all) : effort(UNKNOWN); };
+
+/* Easier stand-ins for awkward chords. Each is [half steps up from the root, kind, penalty for how far it strays]. */
+const FIFTH = 7;
+// A diminished chord is the top of a dominant 7th: Bdim is G7 without its G. A dim7 sits inside four of them equally well.
+const TOP_OF_7 = [[8, "7", 0], [11, "7", 0], [2, "7", 0], [5, "7", 0]];
+const STAND_INS = {
+  dim7: TOP_OF_7, dim: TOP_OF_7.map(([up, q], i) => [up, q, i ? 0.8 : 0]),
+  m7b5: [[3, "m", 0], [8, "7", 0.3]], // Bm7b5 is Dm with a B under it
+  aug: [[0, "", 0], [0, "7", 0.5], [4, "", 0.5], [8, "", 0.5], [4, "7", 1.4], [8, "7", 1.4]],
+  9: [[0, "7", 0], [0, "", 0.8]], 11: [[0, "7", 0], [0, "", 0.8]], 13: [[0, "7", 0], [0, "", 0.8]],
+  maj9: [[0, "maj7", 0], [0, "", 0.6]], m9: [[0, "m7", 0], [0, "m", 0.6]], m11: [[0, "m7", 0], [0, "m", 0.6]],
+  add9: [[0, "", 0]], add11: [[0, "", 0]], 6: [[0, "", 0]], m6: [[0, "m", 0]], madd9: [[0, "m", 0]], mmaj7: [[0, "m", 0]],
+  "7sus4": [[0, "sus4", 0], [0, "7", 0.4]], sus2: [[0, "", 0]], sus4: [[0, "", 0]], maj7: [[0, "", 0]], m7: [[0, "m", 0]], 7: [[0, "", 0]],
+};
+const UNFAMILIAR = new Set(["dim", "dim7", "m7b5", "aug", "mmaj7", "9", "11", "13", "maj9", "m9", "m11", "m6", "madd9", "add11"]);
+const ROOTLESS = new Set(["dim", "dim7", "m7b5", "aug"]); // leaving notes out doesn't make these easy, so another chord stands in
+const trouble = (c, simple) => effort(voicings(c, simple)[0] || UNKNOWN) + (UNFAMILIAR.has(c.q) ? 1.5 : 0);
+
+/**
+ * An easier shape that can stand in for this one, or null when none is clearly easier.
+ * `next` holds the roots that follow it in the song: a dominant 7th that leads to them is the most natural choice.
+ */
+export function easier(s, next = [], simple = false) {
+  const options = (STAND_INS[s.q] || []).map(([up, q, stray]) => { const root = mod(s.root + up); return { c: { root, q, bass: root }, stray }; });
+  if (s.bass !== s.root) options.push({ c: { ...s, bass: s.root }, stray: 0 });
+  const limit = trouble(s, simple) - 1;
+  let best = null;
+  for (const { c, stray } of options) {
+    const hard = trouble(c, simple);
+    if (hard > limit) continue;
+    const leads = c.q === "7" && next.length ? next.filter((n) => mod(n + FIFTH) === c.root).length / next.length : 0;
+    const cost = hard + stray - 1.2 * leads;
+    if (!best || cost < best.cost) best = { cost, c };
+  }
+  return best && best.c;
+}
+export const shared = (a, b) => INTERVALS[a.q].filter((i) => INTERVALS[b.q].some((j) => mod(a.root + i - b.root - j) === 0)).length;
+
+/**
+ * What to finger for every chord of a song: [{ s, easier, instead }].
+ * `easier` is a stand-in on offer, `instead` the chord that `s` already stands in for. `swaps` names the recorded chords the player swapped.
+ */
+export function fingerings(chords, capo, simple, swaps = []) {
+  const after = new Map(), memo = new Map();
+  chords.forEach((c, i) => { const n = chords[i + 1]; if (n && !same(c, n)) after.set(id(c), [...(after.get(id(c)) || []), mod(n.root - capo)]); });
+  const pick = (c) => {
+    const s = shape(c, capo, false), other = !simple || ROOTLESS.has(s.q) ? easier(s, after.get(id(c)), simple) : null;
+    if (simple) return other ? { s: other, instead: s } : { s: shape(c, capo, true) };
+    return other && swaps.includes(id(c)) ? { s: other, instead: s } : { s, easier: other };
+  };
+  return chords.map((c) => { const k = id(c); if (!memo.has(k)) memo.set(k, pick(c)); return memo.get(k); });
+}
+
 const isBarre = (c, simple) => { const b = barre(voicings(c, simple)[0] || UNKNOWN); return !!b && b.to - b.from >= 3; };
 
 const CLOSE = 0.3; // Songs' average efforts nearer than this can't honestly be told apart.
 /**
  * Capo frets for a song, easiest first: [{ capo, cost, close, shapes, barres }]. `close` marks those about as easy as the first.
- * `shapes` are the different chords to finger, most played first, and `barres` how many of them need a full barre.
+ * `shift` moves the song up or down first. `shapes` are the different chords to finger, most played first, and `barres` how many of them need a full barre.
  */
-export function capoOptions(chords, simple, last = 7) {
+export function capoOptions(chords, simple, { last = 7, shift = 0, swaps = [] } = {}) {
   const memo = new Map(), options = [];
   const cost = (s) => { const k = id(s); if (!memo.has(k)) memo.set(k, hardness(s, simple)); return memo.get(k); };
   for (let capo = 0; capo <= last; capo++) {
     let sum = 0, time = 0;
-    const played = new Map();
-    for (const c of chords) {
-      const d = c.end - c.start, s = shape(c, capo, simple), k = id(s);
+    const played = new Map(), all = fingerings(chords, capo - shift, simple, swaps);
+    for (const [i, c] of chords.entries()) {
+      const d = c.end - c.start, { s } = all[i], k = id(s);
       sum += d * cost(s); time += d;
       played.set(k, { s, d: (played.get(k)?.d || 0) + d });
     }
