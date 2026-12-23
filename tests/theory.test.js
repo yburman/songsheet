@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { INTERVALS, STRINGS, voicings, shape, chordName, simplify, easiestCapo, speller, keyName, fingers } from "../src/theory.js";
+import { INTERVALS, STRINGS, voicings, shape, chordName, simplify, capoOptions, speller, keyName, fingers } from "../src/theory.js";
 const mod = (n) => ((n % 12) + 12) % 12;
 const pcs = (v) => v.map((f, s) => (f < 0 ? null : mod(STRINGS[s] + f))).filter((x) => x !== null);
 
@@ -44,9 +44,20 @@ test("simplify", () => {
 });
 test("easiest capo and key names", () => {
   const song = (r) => r.map(([root, q], i) => ({ root, q, bass: root, start: i, end: i + 1 }));
-  assert.equal(easiestCapo(song([[7, ""], [2, ""], [4, "m"], [0, ""]]), false), 0);
-  const fret = easiestCapo(song([[8, ""], [3, ""], [5, "m"], [1, ""]]), false); // Ab Eb Fm Db
-  assert.equal(fret, 1);
+  const best = (r) => capoOptions(song(r), false), frets = (r) => best(r).filter((o) => o.close).map((o) => o.capo);
+  assert.deepEqual(frets([[7, ""], [2, ""], [4, "m"], [0, ""]]), [0]); // G D Em C
+  assert.deepEqual(frets([[8, ""], [3, ""], [5, "m"], [1, ""]]), [1]); // Ab Eb Fm Db
+  assert.deepEqual(frets([[10, ""], [5, ""], [7, "m"], [3, ""]]), [3]); // Bb F Gm Eb
+  assert.deepEqual(frets([[11, ""], [6, ""], [8, "m"], [4, ""]]), [4]); // B F# G#m E
+  assert.equal(best([[5, ""], [2, "m"], [10, ""]])[0].capo, 3); // F Dm Bb
+  // Eb Bb Cm Ab: D A Bm G and C G Am F have one barre chord each, so neither may be called the easiest alone.
+  const tied = frets([[3, ""], [10, ""], [0, "m"], [8, ""]]);
+  assert.ok(tied.includes(1) && tied.includes(3), String(tied));
+  // The same with G7 and Fm added: capo 3 needs fewer barre chords than capo 1, so capo 3 leads.
+  const longer = [[3, ""], [10, ""], [0, "m"], [8, ""], [3, ""], [10, ""], [0, "m"], [8, ""], [7, "7"], [5, "m"]];
+  assert.equal(best(longer)[0].capo, 3);
+  assert.deepEqual(best([[8, ""], [3, ""], [5, "m"], [1, ""]])[0].shapes.map((s) => chordName(s)), ["G", "D", "Em", "C"]);
+  assert.deepEqual(best([[5, ""], [2, "m"], [10, ""]])[0].barres, 1); // D Bm G
   assert.equal(keyName({ tonic: 5, minor: false }), "F major");
   const inC = speller({ tonic: 0, minor: false }), inE = speller({ tonic: 4, minor: false });
   assert.equal(chordName({ root: 10, q: "", bass: 10 }, inC), "Bb");

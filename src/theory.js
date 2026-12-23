@@ -153,20 +153,32 @@ export function effort(v) {
   return (b ? (wide ? 4 : 1.5) : 0) + 0.4 * fingers(v) + Math.max(0, span - 2) + (lowest(v) > 4 && lowest(v) < 99 ? 0.5 : 0);
 }
 
-/** Total hand effort for a song at each capo fret; the easiest fret is suggested. */
-export function easiestCapo(chords, simple, last = 7) {
-  const memo = new Map();
-  const cost = (c) => {
-    const k = id(c);
-    if (!memo.has(k)) memo.set(k, effort(voicings(c, simple)[0] || [9, 9, 9, 9, 9, 9]));
-    return memo.get(k);
-  };
-  let best = { capo: 0, cost: Infinity };
+const UNKNOWN = [9, 9, 9, 9, 9, 9];
+/** How hard a shape is in practice: mostly the full fingering, partly the easiest one offered, which players fall back on. */
+const hardness = (c, simple) => { const all = voicings(c, simple).map(effort); return all.length ? 0.7 * all[0] + 0.3 * Math.min(...all) : effort(UNKNOWN); };
+const isBarre = (c, simple) => { const b = barre(voicings(c, simple)[0] || UNKNOWN); return !!b && b.to - b.from >= 3; };
+
+const CLOSE = 0.3; // Songs' average efforts nearer than this can't honestly be told apart.
+/**
+ * Capo frets for a song, easiest first: [{ capo, cost, close, shapes, barres }]. `close` marks those about as easy as the first.
+ * `shapes` are the different chords to finger, most played first, and `barres` how many of them need a full barre.
+ */
+export function capoOptions(chords, simple, last = 7) {
+  const memo = new Map(), options = [];
+  const cost = (s) => { const k = id(s); if (!memo.has(k)) memo.set(k, hardness(s, simple)); return memo.get(k); };
   for (let capo = 0; capo <= last; capo++) {
     let sum = 0, time = 0;
-    for (const c of chords) { const d = c.end - c.start; sum += d * cost(shape(c, capo, simple)); time += d; }
-    const total = sum / (time || 1) + capo * 0.06;
-    if (total < best.cost - 1e-9) best = { capo, cost: total };
+    const played = new Map();
+    for (const c of chords) {
+      const d = c.end - c.start, s = shape(c, capo, simple), k = id(s);
+      sum += d * cost(s); time += d;
+      played.set(k, { s, d: (played.get(k)?.d || 0) + d });
+    }
+    const shapes = [...played.values()].sort((a, b) => b.d - a.d).map((p) => p.s);
+    options.push({ capo, cost: sum / (time || 1) + capo * 0.06, shapes, barres: shapes.filter((s) => isBarre(s, simple)).length });
   }
-  return best.capo;
+  const least = Math.min(...options.map((o) => o.cost));
+  for (const o of options) o.close = o.cost - least < CLOSE;
+  // Among fingerings about as easy as each other, the one with fewer barre chords to learn comes first.
+  return options.sort((a, b) => b.close - a.close || (a.close ? a.barres - b.barres : 0) || a.cost - b.cost);
 }

@@ -5,7 +5,7 @@ import * as library from "../data/library.js";
 import { videoId } from "../sources.js";
 import { arrangeTab } from "../tab/arrange.js";
 import { BARS } from "../tab/write.js";
-import { chordName, easiestCapo, keyName, same, shape, speller, voicings } from "../theory.js";
+import { capoOptions, chordName, keyName, same, shape, speller, voicings } from "../theory.js";
 import { diagram } from "./diagram.js";
 import { $, boxOpen, button, clock, closeBox, done, el, field, openBox, sureButton, svg } from "./dom.js";
 import { findGuitar, news, state as guitar } from "./guitar.js";
@@ -273,7 +273,7 @@ function drawSheet() {
 
 function capoBox() {
   const shifted = chart.chords.map((c) => ({ ...c, root: (c.root + view.shift + 12) % 12, bass: (c.bass + view.shift + 12) % 12 }));
-  const { capo } = view, best = easiestCapo(shifted, view.simple), neck = el("div", "neck");
+  const { capo } = view, options = capoOptions(shifted, view.simple).slice(0, 3), neck = el("div", "neck");
   for (let f = 0; f <= 11; f++) {
     const b = button("", "", () => { change({ capo: f }); capoBox(); $("box").querySelectorAll(".neck button")[f].focus(); });
     b.append(el("span", "", String(f)));
@@ -283,9 +283,17 @@ function capoBox() {
   }
   const about = capo ? `With the capo on fret ${capo}, play the ${keyName(chart.key, bend())} shapes. It still sounds in ${sounding()}.`
     : `No capo. The song sounds in ${sounding()}. Tap the fret where your capo goes and the chords change to match.`;
-  openBox(el("h2", "", capo ? `Capo on fret ${capo}` : "Capo"), el("p", "", about), neck,
-    best === capo ? el("p", "best", "This is the easiest position for this song.")
-      : button("best", best ? `Easiest shapes: capo ${best}` : "Easiest shapes: no capo", () => { change({ capo: best }); capoBox(); }), done());
+  const ties = options.filter((o) => o.close).length;
+  const list = el("div", "capos", ...options.map((o, i) => {
+    const names = o.shapes.slice(0, 6).map((s) => chordName(s, speller(chart.key, o.capo - view.shift))), more = o.shapes.length - names.length;
+    const b = button("", "", () => { change({ capo: o.capo }); capoBox(); $("box").querySelectorAll(".capos button")[i].focus(); });
+    const verdict = !o.close ? "" : ties > 1 ? "About equally easy" : "Easiest";
+    b.append(el("b", "", o.capo ? `Capo ${o.capo}` : "No capo"), el("span", "", names.join("  ") + (more ? ` +${more}` : "")),
+      el("small", "", [verdict, o.barres ? `${o.barres} barre chord${o.barres > 1 ? "s" : ""}` : "no barre chords"].filter(Boolean).join(", ")));
+    b.setAttribute("aria-pressed", o.capo === capo);
+    return b;
+  }));
+  openBox(el("h2", "", capo ? `Capo on fret ${capo}` : "Capo"), el("p", "", about), neck, el("p", "best", "Easiest positions for this song"), list, done());
 }
 
 function keyBox() {
