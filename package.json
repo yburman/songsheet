@@ -15,8 +15,8 @@
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.1",
     "@fontsource/young-serif": "^5.3.1",
-    "@huggingface/transformers": "4.3.2",
-    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0",
+    "@huggingface/transformers": "4.4.0-next.2",
+    "onnxruntime-web": "1.31.1",
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {

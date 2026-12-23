@@ -1,6 +1,6 @@
 // AI step: Demucs (Meta) pulls a recording apart into drums, bass, singing, guitar, piano and the rest, so the guitar can be heard alone.
 // It runs on the graphics chip when the browser allows it, which takes seconds. Otherwise it runs slowly on the processor.
-import * as ort from "../../node_modules/onnxruntime-web/dist/ort.webgpu.min.mjs"; // by path: the short name leads to the plain CPU build, see vite.config.js
+import * as ort from "../../node_modules/onnxruntime-web/dist/ort.webgpu.min.mjs";
 import wasm from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import mjs from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import { download } from "./download.js";

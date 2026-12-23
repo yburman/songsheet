@@ -1,16 +1,16 @@
 // Listens to a song piece by piece, while it is still arriving. Everything happens on this device.
 import { Problem, RATE, SPEECH_RATE, forSpeech, quietest } from "./audio.js";
 import { OUT, pieceAt } from "./chords.js";
-import { helper, pool, spare, stopped, strong } from "./helper.js";
+import { helper, pool, spare, stopped } from "./helper.js";
 import { musicFiles } from "./runtime.js";
+import { earsFor, mostLikely } from "./words.js";
 
 const HOP = 512, LEAD = 44; // frames of sound given before and after each piece, so no note is cut
 const LONGEST_LINE = 26; // seconds of singing handed over at once
 
-// Parakeet hears singing best, but knows only these languages and needs a computer with enough memory.
-const EUROPEAN = new Set(["nl", "fr", "de", "el", "it", "pl", "pt", "ru", "es", "sv", "uk"]);
-export const earsFor = (language) => (!strong() ? "whisper-base" : language === "en" ? "english" : EUROPEAN.has(language) ? "european" : "whisper-small");
+const SAMPLE = 25, SAMPLES = 4; // seconds, and how many of them, listened to for telling the language
 
+/** `language` is a code, "auto" to find out from the singing, or null to skip the words. */
 export function startHearing({ language, signal }) {
   const helpers = [], stop = () => helpers.forEach((h) => h.stop());
   signal?.addEventListener("abort", stop);
@@ -54,19 +54,40 @@ export function startHearing({ language, signal }) {
 
   /* Words */
   const words = [], lines = [];
-  let ears = null, cut = 0, wordsFailed = false, fetched = 0, wordsDone = 0;
-  if (language) ears = openEars(earsFor(language));
-  async function openEars(kind) {
-    const h = hire(() => (kind.startsWith("whisper") ? new Worker(new URL("./lyrics.worker.js", import.meta.url), { type: "module" }) : new Worker(new URL("./singing.worker.js", import.meta.url), { type: "module" })));
-    try { await h.ask("load", { kind }, { onProgress: (f) => { fetched = Math.min(f, 1); } }); } catch (e) {
-      h.stop();
-      if (kind === "whisper-base" || signal?.aborted) throw e;
-      console.warn(`${kind} could not be used`, e);
-      return openEars("whisper-base");
+  let ears = null, cut = 0, wordsFailed = false, fetched = 0, wordsDone = 0, slow = false, told = null;
+  const speechWorker = () => hire(() => new Worker(new URL("./lyrics.worker.js", import.meta.url), { type: "module" }));
+  async function openEars() {
+    language = language === "auto" ? await findLanguage() : language;
+    const kinds = earsFor(language);
+    for (const kind of kinds) {
+      const h = kind === "parakeet" ? hire(() => new Worker(new URL("./singing.worker.js", import.meta.url), { type: "module" })) : speechWorker();
+      try {
+        fetched = 0;
+        slow = !!(await h.ask("load", { kind }, { onProgress: (f) => { fetched = Math.min(f, 1); } })).slow;
+        fetched = 1;
+        return h;
+      } catch (e) {
+        h.stop();
+        if (kind === kinds.at(-1) || signal?.aborted) throw e;
+        console.warn(`${kind} could not be used`, e);
+      }
     }
-    fetched = 1;
-    return h;
   }
+  /** Waits for enough of the song, then compares a few places in it, since an intro often has no singing. */
+  async function findLanguage() {
+    const need = SAMPLE * SAMPLES * RATE;
+    if (!over && length < need) await new Promise((go) => { told = go; });
+    const h = speechWorker(), size = SAMPLE * RATE, heard = [];
+    try {
+      const count = Math.max(1, Math.min(SAMPLES, Math.floor(length / size))), step = count > 1 ? (length - size) / (count - 1) : 0;
+      for (let i = 0; i < count; i++) {
+        const from = Math.round(i * step);
+        heard.push(await h.ask("tell", { audio: await forSpeech(y.slice(from, Math.min(length, from + size))) }));
+      }
+      return mostLikely(heard);
+    } finally { h.stop(); }
+  }
+  if (language) ears = openEars();
   ears?.catch(() => { wordsFailed = true; });
   function line(to) {
     const sound = y.slice(cut, to), start = cut / RATE, k = lines.length;
@@ -75,13 +96,14 @@ export function startHearing({ language, signal }) {
     lines.push((async () => {
       const h = await ears;
       await lines[k - 1]?.catch(() => {});
-      words.push(...(await h.ask("listen", { audio: await forSpeech(sound), start, language })));
+      words.push(...(await h.ask("listen", { audio: await forSpeech(sound), start, language }, { onProgress: (p) => { slow = p.slow; } })));
       wordsDone = to / RATE;
     })());
     lines[k].catch(() => {});
   }
   function moreWords() {
     if (!ears) return;
+    if (over || length >= SAMPLE * SAMPLES * RATE) told?.();
     while (length - cut >= LONGEST_LINE * RATE) line(cut + quietest(y.subarray(cut, cut + LONGEST_LINE * RATE), RATE));
   }
 
@@ -108,7 +130,7 @@ export function startHearing({ language, signal }) {
       const files = await crew;
       over = true;
       more();
-      if (ears && length > cut) { moreWords(); line(length); }
+      if (ears) { moreWords(); if (length > cut) line(length); }
       const total = frames(), asked = [];
       // Earlier pieces are done or on their way. The last one may have to move back to fit.
       for (let k = sent; ; k++) { asked.push(sendPiece(k, total)); if (pieceAt(k, total).hi === total) break; }
@@ -120,14 +142,14 @@ export function startHearing({ language, signal }) {
       const heard = await first.ask("finish", { y: y.slice(0, length), sr: RATE, probs: probs.slice(0, total * OUT), frames: total, beatModel: files.beats, filters: files.filters });
       if (!heard.chords.length) throw new Problem("No chords could be heard in that recording.");
       if (ears) {
-        const timer = setInterval(() => onStep(fetched < 1 ? "Downloading the lyrics model (first time only)" : "Listening to the words", 0.5 + (fetched < 1 ? 0.2 * fetched : 0.2 + (0.3 * wordsDone * RATE) / length)), 200);
+        const timer = setInterval(() => onStep(fetched < 1 ? "Downloading the lyrics model (first time only)" : slow ? "Listening to the words. This browser offers no fast graphics chip, so it can take a while" : "Listening to the words", 0.5 + (fetched < 1 ? 0.2 * fetched : 0.2 + (0.3 * wordsDone * RATE) / length)), 200);
         const results = await Promise.allSettled([ears, ...lines]);
         clearInterval(timer);
         const failed = results.find((r) => r.status === "rejected");
         if (failed) { if (signal?.aborted) throw stopped(); console.warn("lyrics model", failed.reason); wordsFailed = !words.length; }
       }
       stop();
-      return { duration: length / RATE, ...heard, heard: words, wordsFailed };
+      return { duration: length / RATE, ...heard, heard: words, wordsFailed, language };
     },
   };
 }

@@ -2,17 +2,24 @@
 const token = (w) => w.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "");
 const clean = (x) => Math.round(x * 1000) / 1000;
 
-/** Break a long run of heard words into singable lines at the pauses. */
+/** Break a long run of heard words into singable lines: at pauses, at the end of a sentence, and where a capital starts a new one. */
 export function toLines(words, longest = 9) {
-  const lines = [];
+  const lines = [], starts = (w) => /^\p{Lu}/u.test(w) && !/^I\b/.test(w); // "I" and "I'm" are capitals anywhere
   let cur = [];
+  const close = (n = cur.length) => { lines.push({ words: cur.slice(0, n) }); cur = cur.slice(n); };
   for (const w of words) {
     if (!token(w.w)) continue;
-    const last = cur.at(-1);
-    if (last && (w.t - last.e > 0.7 || cur.length >= longest || (cur.length >= 4 && /[.?!,]$/.test(last.w)))) { lines.push({ words: cur }); cur = []; }
+    const last = cur.at(-1), gap = last ? w.t - last.e : 0;
+    if (last && (gap > 0.7 || (cur.length >= 4 && (/[.?!,]$/.test(last.w) || (starts(w.w) && gap > 0.1))))) close();
+    else if (cur.length >= longest) {
+      // Nothing marks the end of the line, so breathe at the longest pause, leaving at least three words on either side.
+      let at = cur.length, most = gap + 0.05;
+      for (let i = 3; i <= cur.length - 3; i++) { const pause = cur[i].t - cur[i - 1].e; if (pause > most) { most = pause; at = i; } }
+      close(at);
+    }
     cur.push(w);
   }
-  if (cur.length) lines.push({ words: cur });
+  if (cur.length) close();
   return lines;
 }
 

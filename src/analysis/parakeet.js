@@ -3,21 +3,18 @@ import * as ort from "onnxruntime-web/wasm";
 import { download } from "./download.js";
 import { setUp } from "./runtime.js";
 
-const FROM = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-";
-const MODELS = {
-  english: { at: `${FROM}v2-onnx/resolve/5493f90c6c3e427f793f61f4529a9d4038c54ca6/`, encoder: 636386400, decoder: 9716793, vocab: 9384 },
-  european: { at: `${FROM}v3-onnx/resolve/2b137ccbd5ba5421c1e1391a227af0ab94a9beb5/`, encoder: 636386400, decoder: 23543873, vocab: 93939 },
-};
+const AT = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/2b137ccbd5ba5421c1e1391a227af0ab94a9beb5/";
+const SIZES = { encoder: 636386400, decoder: 23543873, vocab: 93939 };
 const STEP = 0.08; // seconds per answer
 const STATE = [2, 1, 640];
 
-export async function loadParakeet(which, progress) {
+export async function loadParakeet(progress) {
   setUp(ort.env.wasm);
-  const { at, ...sizes } = MODELS[which], got = {}, all = Object.values(sizes).reduce((a, b) => a + b, 0) + 138778;
-  const get = (key, file, size) => download(at + file, size, (n) => { got[key] = n; progress(Object.values(got).reduce((a, b) => a + b, 0) / all); });
-  const vocab = new TextDecoder().decode(await get("vocab", "vocab.txt", sizes.vocab));
+  const got = {}, all = Object.values(SIZES).reduce((a, b) => a + b, 0) + 138778;
+  const get = (key, file, size) => download(AT + file, size, (n) => { got[key] = n; progress(Object.values(got).reduce((a, b) => a + b, 0) / all); });
+  const vocab = new TextDecoder().decode(await get("vocab", "vocab.txt", SIZES.vocab));
   const open = async (key, file, size) => ort.InferenceSession.create(await get(key, file, size));
-  const ears = await open("ears", "nemo128.onnx", 138778), decoder = await open("decoder", "decoder_joint-model.int8.onnx", sizes.decoder), encoder = await open("encoder", "encoder-model.int8.onnx", sizes.encoder);
+  const ears = await open("ears", "nemo128.onnx", 138778), decoder = await open("decoder", "decoder_joint-model.int8.onnx", SIZES.decoder), encoder = await open("encoder", "encoder-model.int8.onnx", SIZES.encoder);
   const pieces = vocab.split("\n").filter(Boolean).map((l) => l.slice(0, l.lastIndexOf(" "))), blank = pieces.indexOf("<blk>");
 
   /** [{ w, t, e }] for 16 kHz sound. */

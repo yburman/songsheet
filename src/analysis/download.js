@@ -1,5 +1,6 @@
 // Fetches a large model once and keeps it, reporting how much has arrived.
 globalThis.caches?.delete("songsheet-tab-model").catch(() => {}); // where an earlier version kept one of them
+globalThis.caches?.open("songsheet-models").then(async (c) => { for (const r of await c.keys()) if (r.url.includes("parakeet-tdt-0.6b-v2")) await c.delete(r); }).catch(() => {}); // no longer used, 650 MB
 
 export async function download(url, size, progress = () => {}) {
   const cache = await caches.open("songsheet-models").catch(() => null), kept = await cache?.match(url).catch(() => null);

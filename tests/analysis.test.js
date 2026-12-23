@@ -8,6 +8,7 @@ import { stretcher } from "../src/analysis/stretch.js";
 import { arrangeTab } from "../src/tab/arrange.js";
 import { countBeats } from "../src/analysis/beats.js";
 import { strumming } from "../src/analysis/strumming.js";
+import { LANGUAGES, earsFor, isNoise, languageOf, mostLikely, unstick } from "../src/analysis/words.js";
 
 const said = (text, t, step = 0.5) => text.split(" ").map((w, i) => ({ w, t: t + i * step, e: t + (i + 1) * step }));
 
@@ -119,4 +120,35 @@ test("tempo and strumming from clicks at a known pattern", () => {
   const times = Array.from({ length: 64 }, (_, i) => 0.5 + i * beat), count = countBeats(opinion(times, times.filter((_, i) => i % 4 === 0), 42), 42), got = count.bpm;
   assert.ok(Math.abs(got - bpm) < 1.5, `tempo ${got}`);
   assert.equal(strumming(y, sr, count).slots.map((s) => (s.hit ? s.dir : "-")).join(""), pattern);
+});
+
+const texts = (lines) => lines.map((l) => l.words.map((w) => w.w).join(" "));
+test("heard words break into lines at sentences, capitals and pauses", () => {
+  const words = said("You kept a record of the past Guess I should have known", 0, 0.5).map((w) => ({ ...w, e: w.e - 0.15 }));
+  assert.deepEqual(texts(toLines(words)), ["You kept a record of the past", "Guess I should have known"]);
+  const long = said("one two three four five six seven eight nine ten eleven twelve", 0, 0.5).map((w, i) => ({ ...w, e: w.e - (i === 5 ? 0.4 : 0) }));
+  assert.deepEqual(texts(toLines(long)), ["one two three four five six", "seven eight nine ten eleven twelve"]);
+});
+test("no word is lost when lines are broken", () => {
+  const text = "שערי שמים פתח לנו היום ואת תפילתנו תקבל ברחמים וברצון עוד היום";
+  assert.equal(texts(toLines(said(text, 3, 0.4))).join(" "), text);
+});
+test("every language on the page has a model, and Hebrew gets its own", () => {
+  for (const l of Object.keys(LANGUAGES)) { assert.ok(earsFor(l, true).length > 1); assert.deepEqual(earsFor(l, false), ["whisper-base"]); }
+  assert.equal(earsFor("he", true)[0], "hebrew");
+});
+test("the page offers the languages the models are chosen for", async () => {
+  const page = await (await import("node:fs/promises")).readFile(new URL("../index.html", import.meta.url), "utf8");
+  const offered = [.../<select id="language">([\s\S]*?)<\/select>/.exec(page)[1].matchAll(/value="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(offered.sort(), ["auto", ...Object.keys(LANGUAGES)].sort());
+});
+test("the language comes from the letters of a title, or else from most of the song", () => {
+  assert.equal(languageOf("שערי שמים"), "he");
+  assert.equal(languageOf("Sharei Shamayim"), null);
+  assert.equal(mostLikely([{ ru: 0.5, he: 0.2 }, { he: 0.9 }, { he: 0.6, ar: 0.4 }]), "he");
+});
+test("a stuck model's repeats are dropped, sung repeats are kept", () => {
+  assert.equal(unstick(said(Array(40).fill("na").join(" "), 0, 0.02)).length < 20, true);
+  assert.equal(unstick(said(Array(20).fill("na").join(" "), 0, 0.25)).length, 20);
+  assert.ok(isNoise("!!!!!!!!!!!!!!!!!!!!")); assert.ok(!isNoise("שערי שמים פתח לנו")); assert.ok(!isNoise("Oh! Oh! Oh! Oh!"));
 });

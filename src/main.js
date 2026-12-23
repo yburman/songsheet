@@ -1,5 +1,6 @@
 // The first page: adding a song, the library, and moving between pages.
 import { analyze, canSeparate, Problem } from "./analysis/index.js";
+import { languageOf } from "./analysis/words.js";
 import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, tabChart } from "./chart.js";
 import * as library from "./data/library.js";
 import { removed } from "./data/online.js";
@@ -201,7 +202,7 @@ form.onsubmit = async (e) => {
   busy(true);
   $("doing").textContent = title;
   try {
-    const language = $("language").value || null, onStep = (step, f) => { $("step").textContent = step; $("bar").value = f; };
+    const asked = $("language").value, language = (asked === "auto" && languageOf(`${title} ${artist}`)) || asked || null, onStep = (step, f) => { $("step").textContent = step; $("bar").value = f; };
     let video = null;
     if (shared) {
       $("watch").hidden = false;
