@@ -178,6 +178,7 @@ function addRecording(song, file) {
   setFile(file);
   look();
   picked.replaces = song;
+  homeAt = 0;
   location.hash = "";
 }
 
@@ -311,8 +312,11 @@ function sayFinished({ title, chart }) {
   seen();
 }
 
+history.scrollRestoration = "manual"; // the pages share one address, so the browser would put them at each other's place
+let homeAt = 0;
 async function route() {
   const id = location.hash.slice(1);
+  if (!$("home").hidden && id) homeAt = scrollY;
   closeBox();
   if (isSent(id)) return takeIn(id);
   if (id.startsWith("library=")) {
@@ -338,8 +342,8 @@ async function route() {
   document.title = id ? "How Lyricord works" : TITLE;
   $("about").hidden = !id;
   $("home").hidden = !!id;
-  window.scrollTo(0, 0);
   if (!id) await drawLibrary().catch((e) => fail(e.message));
+  if (location.hash.slice(1) === id) window.scrollTo(0, id ? 0 : homeAt);
 }
 addEventListener("hashchange", () => { if (location.hash.length > 1 && !isSent(location.hash.slice(1))) fail(""); route(); });
 route();

@@ -23,7 +23,7 @@ onmessage = async ({ data: { id, input: { left, right } } }) => {
     const total = left.length, count = Math.max(1, Math.ceil((total - OVERLAP) / STEP));
     const guitar = new Float32Array(total), level = { all: 0, guitar: 0, drums: 0, singing: 0 };
     for (let k = 0; k < count; k++) {
-      const at = k * STEP, n = Math.min(LENGTH, total - at), mix = new Float32Array(2 * LENGTH);
+      const began = performance.now(), at = k * STEP, n = Math.min(LENGTH, total - at), mix = new Float32Array(2 * LENGTH);
       mix.set(left.subarray(at, at + n)); mix.set(right.subarray(at, at + n), LENGTH);
       const hear = async () => (await net.run({ mix: new ort.Tensor("float32", mix, [1, 2, LENGTH]) })).stems.data;
       let out;
@@ -45,6 +45,8 @@ onmessage = async ({ data: { id, input: { left, right } } }) => {
         level.all += ((mix[i] + mix[LENGTH + i]) / 2) ** 2; level.guitar += g * g; level.drums += part(DRUMS, i) ** 2; level.singing += part(SINGING, i) ** 2;
       }
       say("Pulling the guitar out of the music", (k + 1) / count, !quick);
+      // The page is drawn by the same graphics chip, and the song is already open. Pauses keep scrolling smooth meanwhile.
+      if (quick) await new Promise((go) => setTimeout(go, Math.min(1000, performance.now() - began)));
     }
     const share = (v) => Math.sqrt(v / (level.all || 1));
     postMessage({ id, output: { guitar, share: { guitar: share(level.guitar), drums: share(level.drums), singing: share(level.singing) } } }, [guitar.buffer]);

@@ -7,7 +7,7 @@ const ORIGIN = {
   ai: ["Heard by AI in this recording, so expect wrong notes.", " It wrote down the guitar it could pick out. The string is wrong more often than the note."],
   made: ["Arranged by the app from the chords and rhythm.", " It fits the song, but it isn't what the musicians play."],
 };
-let shown = null, columns = 0, lines = [];
+let shown = null, drawn = null, columns = 0, lines = [];
 
 /** How many characters fit across the pane. */
 function room() {
@@ -22,12 +22,15 @@ const inked = (line) => line.split(/(\d+)/).map((part, i) => (i % 2 ? el("b", ""
 
 export function drawTab(tab, moved) {
   shown = tab;
-  lines = [];
+  if (tab !== drawn) { drawn = null; lines = []; }
   if (!tab) return $("tab-sheet").replaceChildren();
   const [lead, rest] = ORIGIN[tab.source];
   $("tab-origin").replaceChildren(el("b", "", lead), rest, moved && tab.source !== "made" ? " Capo and key changes don't move the tab." : "");
   if (!$("pane-tab").clientWidth) return; // hidden: drawn when it is opened
-  columns = room();
+  const fits = room();
+  if (drawn && fits === columns) return; // still there from last time
+  columns = fits;
+  drawn = tab;
   $("tab-sheet").replaceChildren(...read(tab.text).map((b) => {
     if (b.type === "heading") return el("h3", "", b.text);
     if (b.type === "gap") return el("div", "gap");

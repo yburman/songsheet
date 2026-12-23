@@ -18,8 +18,13 @@ let song = null, chart = null, sheet = [], view = null, useRecording = null, rem
 let shown = [];       // the shape for each chord, or null where simplifying made it a repeat
 let plan = [];        // what to finger for each chord, with easier stand-ins (see fingerings)
 let marks = [];       // elements for each chord
-let rows = [], loop = null, scrolledAt = 0;
+let rows = [], loop = null;
+let voiced = [], voicedRow = -1, voicedCount = 0; // the words of each row, and how many are lit in the row being sung
 let live = { chord: -1, row: -1, slot: -1 };
+let scrolledAt = 0, away = false; // when the reader last scrolled, and whether they may have left the line being played
+let ours = 0, settled = 0;        // where we put the page, and when its contents last changed
+let drift = null;                 // where the page is and how fast it moves, more finely than the browser tells
+let browsedAt = 0;                // when the reader last moved the row of chord shapes
 let player = null, clockwork = null, made = null, audio = null, mode = "silent", speed = 1, opened = 0, wasPlaying = false;
 
 export async function openSong(id, { addRecording, forget }) {
@@ -44,7 +49,8 @@ export async function openSong(id, { addRecording, forget }) {
   relay();
   tab("chords");
   usePlayer(best());
-  window.scrollTo(0, 0);
+  chordsAt = 0;
+  put(0);
 }
 
 export function closeSong() {
@@ -154,14 +160,15 @@ function render() {
   drawStrum();
   arrange();
   live = { chord: -1, row: -1, slot: -1 };
+  voicedRow = -1;
   counted = "";
   tick();
 }
 
-/** A song with both opens on its chords. The tab can be shown beside them or alone. */
-function arrange() {
-  made = null;
-  if (!chart.tab && isTimed(chart)) {
+/** A song with both opens on its chords. The tab can be shown beside them or alone. `fresh` is false when only what to show has changed. */
+function arrange(fresh = true) {
+  if (fresh) made = null;
+  if (fresh && !chart.tab && isTimed(chart)) {
     const tab = arrangeTab(chart, (i) => voicings(plan[i].s, view.simple)[0], (i) => name(plan[i].s));
     if (tab?.text) made = { source: "made", ...tab };
   }
@@ -182,10 +189,12 @@ function arrange() {
   drawGuitar();
 }
 /** Tells the tab's own pane and the boxes how much room the bars leave. On a phone held sideways, the video's bar is at the side. */
-const sideways = matchMedia("(max-height: 480px)");
+const sideways = matchMedia("(max-height: 480px)"), sizes = {};
 function measure() {
   const foot = document.querySelector("#player footer"), side = mode === "video" && sideways.matches;
-  for (const [n, size] of [["head", document.querySelector("#player header").offsetHeight], ["foot", side ? 0 : foot.offsetHeight], ["side", side ? foot.offsetWidth : 0]]) document.documentElement.style.setProperty(`--${n}`, `${size}px`);
+  for (const [n, size] of [["head", document.querySelector("#player header").offsetHeight], ["foot", side ? 0 : foot.offsetHeight], ["side", side ? foot.offsetWidth : 0]]) {
+    if (sizes[n] !== size) document.documentElement.style.setProperty(`--${n}`, `${sizes[n] = size}px`); // setting it restyles everything
+  }
 }
 addEventListener("resize", () => song && measure());
 /** Makes room for YouTube's player. Its rules ask that nothing ever covers it, so boxes open beside it. */
@@ -202,21 +211,21 @@ news.addEventListener("found", async ({ id }) => {
   const { chart: { tab, strum } } = await library.get(id);
   if (song?.id !== id) return;
   chart = { ...chart, tab, strum };
-  render();
+  steadily(render);
 });
 function changeTab(tab) {
   const { tab: _, ...rest } = chart;
   chart = tab ? { ...rest, tab } : rest;
   if (tab && !_) view.show = "both";
   if (song) guitar.delete(song.id);
-  render();
+  steadily(render);
   saveSoon();
 }
 const openTab = () => tabBox({ tab: chart.tab, only: !hasChords(chart), listen: audio && isTimed(chart) && canSeparate() && !guitar.get(song.id)?.step ? () => findGuitar(song.id, audio) : null }, changeTab);
 $("add-tab").onclick = $("edit-tab").onclick = openTab;
-for (const b of $("show").children) b.onclick = () => { change({ show: b.dataset.show }); window.scrollTo(0, 0); };
+for (const b of $("show").children) b.onclick = () => { view.show = b.dataset.show; steadily(() => arrange(false)); tick(); saveSoon(); };
 
-function change(next) { Object.assign(view, next); render(); saveSoon(); }
+function change(next) { Object.assign(view, next); steadily(render); saveSoon(); }
 
 function drawShapes() {
   const seen = [];
@@ -272,9 +281,10 @@ function drawSheet() {
       const t = tags(r.tail);
       if (t.length) row.append(el("span", "tail", ...t));
     }
-    if (isTimed(chart)) row.onclick = () => { seek(r.start); scrolledAt = 0; tick(); };
+    if (isTimed(chart)) row.onclick = () => { seek(r.start); rejoin(); tick(); };
     return row;
   });
+  voiced = rows.map((row) => [...row.querySelectorAll(".word")]);
   // Sung sections get their name on a line of its own.
   $("sheet").replaceChildren(...rows.flatMap((row, i) => (sheet[i].name && sheet[i].type === "lyric" ? [el("p", "section", sheet[i].name), row] : [row])));
   showLoop();
@@ -406,7 +416,7 @@ let size = 1;
 try { size = Math.min(1.8, Math.max(0.7, +localStorage.getItem(SIZE) || 1)); } catch { /* no storage: start at the usual size */ }
 function resize(step) {
   size = Math.round(Math.min(1.8, Math.max(0.7, size + step * 0.1)) * 10) / 10;
-  $("player").style.setProperty("--size", size);
+  steadily(() => $("player").style.setProperty("--size", size));
   try { localStorage.setItem(SIZE, size); } catch { /* it just won't be remembered */ }
 }
 resize(0);
@@ -445,7 +455,9 @@ $("back").onclick = () => (location.hash = "");
 
 /* ---------- Strumming ---------- */
 
+let chordsAt = 0; // where the chords were left when the strumming was opened
 function tab(which) {
+  if (!$("view-chords").hidden) chordsAt = scrollY;
   for (const t of ["chords", "strum"]) {
     $(`tab-${t}`).setAttribute("aria-selected", t === which);
     $(`tab-${t}`).tabIndex = t === which ? 0 : -1;
@@ -453,7 +465,7 @@ function tab(which) {
   }
   if (which === "chords") drawTab(chart.tab ?? made, view.capo || view.shift);
   if (which !== "strum") preview.stop();
-  window.scrollTo(0, 0);
+  put(which === "chords" ? chordsAt : 0);
 }
 for (const [t, other] of [["chords", "strum"], ["strum", "chords"]]) {
   $(`tab-${t}`).onclick = () => tab(t);
@@ -540,6 +552,7 @@ async function usePlayer(want) {
   mode = want;
   lining = false;
   glided = { t: 0, rest: 0 };
+  lead = 0;
   dock(want === "video");
   $("play").disabled = true;
   $("track").hidden = $("loop").hidden = $("pulse").hidden = !isTimed(chart);
@@ -609,8 +622,9 @@ function tick() {
   if (!isTimed(chart) || ($("pane-chords").hidden && (chart.tab ?? made)?.from === undefined)) glide(t, paused);
   if (!isTimed(chart)) return;
   if (loop?.to != null && !paused && (t >= loop.end - 0.03 || t < loop.start - 0.5)) seek(loop.start);
-  $("now").textContent = clock(t);
-  if (document.activeElement !== $("seek") || !paused) $("seek").value = t;
+  // Touching the page only when something changed keeps the browser from laying it out again for every frame.
+  if ($("now").textContent !== clock(t)) $("now").textContent = clock(t);
+  if ((document.activeElement !== $("seek") || !paused) && (paused || Math.abs($("seek").value - t) >= 0.2)) $("seek").value = t;
 
   let c = find(chart.chords, t + 0.02, (x) => x.start);
   if (c >= 0 && t > chart.chords[c].end) c = -1;
@@ -622,7 +636,7 @@ function tick() {
     for (const b of $("shapes").children) {
       const on = c >= 0 && same(b.shape, shown[c]);
       b.classList.toggle("on", on);
-      if (on && !paused) $("shapes").scrollTo({ left: b.offsetLeft - $("shapes").clientWidth / 2 + 42, behavior: "smooth" });
+      if (on && !paused && Date.now() - browsedAt > 4000) $("shapes").scrollTo({ left: b.offsetLeft - $("shapes").clientWidth / 2 + 42, behavior: "smooth" });
     }
   }
   const r = find(sheet, t + 0.05, (x) => x.start);
@@ -653,34 +667,98 @@ function tick() {
 
 /** Light up the words as they are sung. */
 function sing(r, t) {
-  for (const i of [r - 1, r]) rows[i]?.querySelectorAll(".word").forEach((w, k) => w.classList.toggle("sung", i === r && t + 0.05 >= sheet[i].words[k].t));
+  const count = sheet[r]?.words?.filter((w) => t + 0.05 >= w.t).length ?? 0;
+  if (r === voicedRow && count === voicedCount) return;
+  if (r !== voicedRow) voiced[voicedRow]?.forEach((w) => w.classList.remove("sung"));
+  voiced[r]?.forEach((w, k) => w.classList.toggle("sung", t + 0.05 >= sheet[r].words[k].t));
+  voicedRow = r;
+  voicedCount = count;
 }
 
+const lineBeats = () => BARS * (chart.strum?.meter ?? chart.meter ?? 4);
 /** The line of the tab being played, for tabs written on this song's beats: { node, part }. */
 function tabLine(t) {
   const from = (chart.tab ?? made)?.from;
   if (from === undefined || $("pane-tab").hidden) return {};
-  const size = BARS * (chart.strum?.meter ?? chart.meter ?? 4), b = find(chart.beats, t, (x) => x), i = Math.floor((b - from) / size);
+  const size = lineBeats(), b = find(chart.beats, t, (x) => x), i = Math.floor((b - from) / size);
   if (b < 0 || i < 0) return {};
   const within = b + 1 < chart.beats.length ? (t - chart.beats[b]) / (chart.beats[b + 1] - chart.beats[b]) : 0;
   return { node: playLine(i), part: (b - from - i * size + within) / size };
 }
 
+/* The page moves with the music, but a reader who scrolls is never pulled back. The page joins in again when the line being
+   played comes into view, or when they ask for it. */
+
+function put(y) { window.scrollTo({ top: y, behavior: "instant" }); ours = scrollY; drift = null; }
+function rejoin() { scrolledAt = 0; away = false; drift = null; $("follow").hidden = true; }
+function wander() { scrolledAt = Date.now(); away = true; drift = null; }
+for (const e of ["wheel", "touchmove"]) {
+  $("player").addEventListener(e, (ev) => {
+    if (ev.target.closest("#shapes") && (e === "touchmove" || Math.abs(ev.deltaX) > Math.abs(ev.deltaY))) browsedAt = Date.now();
+    else if (!ev.target.closest("footer")) wander();
+  }, { passive: true });
+}
+// The scroll bar, keys and a page still coasting after a swipe only show up as movement that isn't ours.
+addEventListener("scroll", () => {
+  if (!song) return;
+  if (Math.abs(scrollY - ours) > 2 && Date.now() - settled > 200) wander();
+  ours = scrollY;
+}, { passive: true });
+$("follow").onclick = () => { rejoin(); tick(); $("play").focus({ preventScroll: true }); };
+
+/** Do something that redraws the page while what is being read stays where it is. */
+function steadily(work) {
+  const here = song && scrollY > 0 && !$("view-chords").hidden ? reading() : null;
+  settled = Date.now();
+  work();
+  if (!here) return;
+  const node = $("pane-chords").hidden ? tabLineAt(sheet[here.row]?.start) : rows[here.row];
+  if (node) put(scrollY + node.getBoundingClientRect().top - here.top);
+  else put($("pane-chords").hidden ? 0 : scrollY);
+}
+/** The row being read, a little above the middle of the screen, and its height on the screen. */
+function reading() {
+  const mark = innerHeight * 0.38, at = (n) => n.getBoundingClientRect().top;
+  if (!$("pane-chords").hidden) {
+    let row = -1;
+    rows.forEach((n, i) => { if (!n.hidden && (row < 0 || at(n) <= mark)) row = i; });
+    return row < 0 ? null : { row, top: at(rows[row]) };
+  }
+  const from = (chart.tab ?? made)?.from, lines = [...document.querySelectorAll("#tab-sheet .system")];
+  if (from === undefined || !lines.length) return null;
+  const i = Math.max(0, lines.findLastIndex((n) => at(n) <= mark));
+  return { row: Math.max(0, find(sheet, chart.beats[Math.max(0, from + i * lineBeats())] ?? 0, (x) => x.start)), top: at(lines[i]) };
+}
+function tabLineAt(t) {
+  const from = (chart.tab ?? made)?.from;
+  if (from === undefined || t === undefined) return null;
+  return document.querySelectorAll("#tab-sheet .system")[Math.max(0, Math.floor((find(chart.beats, t, (x) => x) - from) / lineBeats()))];
+}
+
 /** Glide so that the point being played stays at the same height, moving with the music instead of jumping from line to line. */
-let drift = null; // where the page is, more finely than the browser tells
 function follow(here, next, part) {
-  const top = here.getBoundingClientRect().top + scrollY, down = next && !next.hidden ? next.getBoundingClientRect().top + scrollY : top + here.offsetHeight;
-  glideTo(top + (down - top) * Math.min(1, Math.max(0, part)));
+  const top = here.getBoundingClientRect().top, down = next && !next.hidden ? next.getBoundingClientRect().top : top + here.offsetHeight;
+  const y = top + (down - top) * Math.min(1, Math.max(0, part));
+  if (away) {
+    const seen = y > innerHeight * 0.12 && y < innerHeight * 0.75;
+    if ($("follow").hidden !== seen) $("follow").hidden = seen;
+    if (!seen || Date.now() - scrolledAt < 4000) return;
+    rejoin();
+  }
+  glideTo(y + scrollY);
 }
 function glideTo(y) {
-  const at = performance.now();
-  if (Date.now() - scrolledAt < 4000) { drift = null; return; }
-  const want = Math.max(0, Math.min(document.documentElement.scrollHeight - innerHeight, y - innerHeight * 0.38));
-  if (!drift || Math.abs(drift.y - scrollY) > 3) drift = { y: scrollY, at };
-  const gone = Math.min(0.1, (at - drift.at) / 1000);
-  drift.y += (want - drift.y) * (1 - Math.exp(-3 * gone));
+  const at = performance.now(), want = Math.max(0, Math.min(document.documentElement.scrollHeight - innerHeight, y - innerHeight * 0.38));
+  if (!drift) drift = { y: scrollY, v: 0, at };
+  // A spring without bounce: it sets off and arrives gently.
+  const gone = Math.min(0.05, (at - drift.at) / 1000);
+  drift.v += (16 * (want - drift.y) - 8 * drift.v) * gone;
+  drift.y += drift.v * gone;
   drift.at = at;
-  if (Math.round(drift.y) !== Math.round(scrollY)) window.scrollTo({ top: drift.y, behavior: "instant" });
+  // Sharp screens can move by less than a whole pixel.
+  if (Math.abs(drift.y - scrollY) < 0.5 / devicePixelRatio) return;
+  window.scrollTo({ top: drift.y, behavior: "instant" });
+  ours = scrollY;
 }
 
 /** Beside the words, the tab keeps its own place in its own pane. */
@@ -699,7 +777,7 @@ let counted = "";
 function pulse(t, paused, c) {
   const meter = chart.strum?.meter ?? chart.meter ?? 4, phase = chart.strum?.phase ?? chart.phase ?? 0, b = find(chart.beats, t + 0.02, (x) => x);
   let n = chart.chords.findIndex((x, i) => i > c && x.start > t + 0.02 && shown[i]);
-  const left = n < 0 ? 0 : chart.beats.filter((x) => x > t + 0.02 && x < chart.chords[n].start - 0.05).length + 1;
+  const left = n < 0 ? 0 : Math.max(0, find(chart.beats, chart.chords[n].start - 0.0501, (x) => x) - b) + 1;
   const say = [b < 0 ? -1 : (((b - phase) % meter) + meter) % meter, meter, c, left <= 2 * meter ? n : -1, left].join();
   if (say === counted) return;
   counted = say;
@@ -710,20 +788,27 @@ function pulse(t, paused, c) {
 }
 
 /** With no real timing, just move the page along evenly: over the length of the video if there is one, or at an easy pace. */
-let glided = { t: 0, rest: 0 };
+let glided = { t: 0, rest: 0 }, lead = 0; // `lead`: how far the reader has moved the page from where we would have it
 function glide(t, paused) {
   const gone = t - glided.t, whole = chart.duration;
   glided.t = t;
   if (mode === "video") {
     if (paused || !player.length || $("view-chords").hidden) { drift = null; return; }
     const { top, height } = $("panes").getBoundingClientRect(), pad = parseFloat(getComputedStyle($("pane-chords").hidden ? $("pane-tab") : $("sheet")).paddingBottom);
-    return glideTo(top + scrollY + (height - pad) * Math.min(1, t / Math.max(1, player.length - offset())));
+    const y = top + scrollY + (height - pad) * Math.min(1, t / Math.max(1, player.length - offset()));
+    // The place is only a guess, so a reader who scrolls knows better: carry on from there.
+    if (away) {
+      lead = scrollY + innerHeight * 0.38 - y;
+      if (Date.now() - scrolledAt < 1500) return;
+      rejoin();
+    }
+    return glideTo(y + lead);
   }
-  if (paused || gone <= 0 || gone > 1 || Date.now() - scrolledAt < 4000 || $("view-chords").hidden) return;
+  if (paused || gone <= 0 || gone > 1 || Date.now() - scrolledAt < 1500 || $("view-chords").hidden) return;
   glided.rest += (gone * $("panes").offsetHeight) / whole;
   const step = Math.floor(glided.rest); // browsers only scroll by whole pixels
   glided.rest -= step;
-  if (step) window.scrollBy({ top: step, behavior: "instant" });
+  if (step) put(scrollY + step);
 }
 
 let running = false;
@@ -733,7 +818,8 @@ function frame() {
   else { running = false; playing(false); }
 }
 function playing(on) {
-  if (on && !wasPlaying) preview.stop();
+  if (on && !wasPlaying) { preview.stop(); rejoin(); }
+  if (!on) $("follow").hidden = true;
   wasPlaying = on;
   document.body.classList.toggle("playing", on);
   $("play").setAttribute("aria-label", on ? "Pause" : "Play");
@@ -760,8 +846,7 @@ function pressPlay() {
   }, 3000);
 }
 $("play").onclick = pressPlay;
-$("seek").oninput = () => { seek(+$("seek").value); scrolledAt = 0; };
-for (const e of ["wheel", "touchmove"]) addEventListener(e, () => (scrolledAt = Date.now()), { passive: true });
+$("seek").oninput = () => { seek(+$("seek").value); lead = 0; rejoin(); };
 
 const SPEEDS = [1, 0.75, 0.5]; // YouTube's player only offers these below full speed
 function setSpeed(s) {
