@@ -1,4 +1,6 @@
 // Ordinary text matching: puts the times the speech model heard onto the words you know.
+import { spoken, swap, worth } from "./texts.js";
+
 const token = (w) => w.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "");
 const clean = (x) => Math.round(x * 1000) / 1000;
 
@@ -74,31 +76,71 @@ export function parseLyrics(text) {
   return timed ? out.sort((a, b) => a.t - b.t) : out.map((l) => ({ t: null, text: l.text }));
 }
 
-/** What two spellings of a word have in common. Hebrew is written with or without vowel letters, and God's name in several ways. */
-function key(w) {
-  const t = token(w);
-  if (!/^[א-ת]+$/.test(t)) return t;
-  const name = /^([ובכלמש]?)(?:ה|השם|אדוני|אדני|יהוה)$/.exec(t);
-  return name ? `${name[1]}השם` : t.replace(/אלוק|אלק/, "אלה").replace(/[וי]/g, "") || t;
-}
+const OPEN = 0.8, MORE = 0.04; // for leaving letters out: starting costs, going on hardly does, since whole lines can be missing on either side
+const like = (a, b) => { const c = swap(a, b); return c < 1 ? Math.min(worth(a), worth(b)) * (1 - 2 * c) : -1; };
 
-/** Longest common run of words in order, favouring unbroken stretches. */
-function match(a, b) {
-  const w = b.length + 1, score = new Float32Array((a.length + 1) * w), run = new Uint8Array((a.length + 1) * w);
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) {
-    const at = i * w + j, skip = Math.max(score[at + w], score[at + 1]);
-    const take = a[i] && a[i] === b[j] ? score[at + w + 1] + (run[at + w + 1] ? 1.5 : 1) : -1;
-    score[at] = Math.max(skip, take);
-    run[at] = take >= skip ? 1 : 0;
+/**
+ * Follows the pasted words through the heard ones by how they sound, since many are misheard, split or run together.
+ * Returns pairs [letter of a, letter of b] in order.
+ */
+function follow(a, b, more) {
+  // Three ways to be at a place: on a pair of letters (0), leaving out letters of a (1), or of b (2).
+  const w = b.length + 1, back = new Uint8Array((a.length + 1) * w), low = -1e9;
+  let on0 = new Float32Array(w), a0 = new Float32Array(w).fill(low), b0 = new Float32Array(w).fill(low); // the row before, and this one
+  let on = new Float32Array(w), skipA = new Float32Array(w).fill(low), skipB = new Float32Array(w).fill(low);
+  const kinds = [...new Set(b)], kind = Uint16Array.from(b, (c) => kinds.indexOf(c)), rows = new Map([...new Set(a)].map((x) => [x, Float32Array.from(kinds, (y) => like(x, y))]));
+  let best = 0, end = -1;
+  for (let i = 1; i <= a.length; i++) {
+    const row = rows.get(a[i - 1]);
+    for (let j = 1; j <= b.length; j++) {
+      const from = Math.max(on0[j - 1], a0[j - 1], b0[j - 1], 0); // leaving out the start or the end of the song costs nothing
+      const way = from === 0 ? 3 : from === on0[j - 1] ? 0 : from === a0[j - 1] ? 1 : 2;
+      on[j] = from + row[kind[j - 1]];
+      const upOn = on0[j] - OPEN, upA = a0[j] - more, upB = b0[j] - OPEN;
+      const up = Math.max(upOn, upA, upB);
+      skipA[j] = up;
+      const leftOn = on[j - 1] - OPEN, leftB = skipB[j - 1] - more;
+      skipB[j] = Math.max(leftOn, leftB);
+      back[i * w + j] = way | (up === upA ? 4 : up === upOn ? 0 : 8) | (leftB >= leftOn ? 16 : 0);
+      if (on[j] > best) { best = on[j]; end = i * w + j; }
+    }
+    [on0, on, a0, skipA, b0, skipB] = [on, on0, skipA, a0, skipB, b0];
   }
   const pairs = [];
-  for (let i = 0, j = 0; i < a.length && j < b.length;) {
-    const at = i * w + j;
-    if (run[at]) pairs.push([i++, j++]);
-    else if (score[at + w] >= score[at + 1]) i++;
-    else j++;
+  if (end < 0) return { pairs, score: 0 };
+  let i = Math.floor(end / w), j = end % w, state = 0;
+  while (i > 0 && j > 0) {
+    const d = back[i * w + j];
+    if (state === 0) { pairs.push([i - 1, j - 1]); i--; j--; state = d & 3; if (state === 3) break; }
+    else if (state === 1) { i--; state = d & 4 ? 1 : d & 8 ? 2 : 0; }
+    else { j--; state = d & 16 ? 2 : 0; }
   }
-  return pairs;
+  return { pairs: pairs.reverse(), score: best };
+}
+
+/** Words as one string of sounds, knowing which word each letter belongs to. */
+function letters(words) {
+  let s = "";
+  const of = [], from = [];
+  words.forEach((w, n) => { from.push(s.length); for (const c of spoken(w, true)) if (c.length === 1) { s += c; of.push(n); } });
+  return { s, of, from };
+}
+
+const FITS = 0.45, REPEAT = 0.45, GUESS = 0.3, TIGHT = 0.4; // how much of a word, and of a line sung again, has to sound right
+/** For each word of a: { t, e, on: [first, last word of b] } where it was heard, or null. `fitting` is the share of all sounds that fit. */
+function place(a, b, heard, more = MORE) {
+  const { pairs, score } = follow(a.s, b.s, more), out = a.from.map(() => null), fit = new Float32Array(a.from.length), all = new Float32Array(a.from.length);
+  for (let i = 0; i < a.s.length; i++) all[a.of[i]] += worth(a.s[i]);
+  const at = a.from.map(() => []);
+  for (const [i, j] of pairs) { fit[a.of[i]] += Math.max(0, like(a.s[i], b.s[j])); at[a.of[i]].push([i - a.from[a.of[i]], j]); }
+  let used = -1; // the last heard word that a word was found in
+  at.forEach((hits, n) => {
+    if (!hits.length || fit[n] < FITS * all[n]) return;
+    const first = b.of[hits[0][1]], last = b.of[hits.at(-1)[1]], when = (j) => { const h = heard[b.of[j]], k = j - b.from[b.of[j]]; return h.t + ((h.e - h.t) * k) / Math.max(1, (b.from[b.of[j] + 1] ?? b.s.length) - b.from[b.of[j]]); };
+    out[n] = { t: first > used ? heard[first].t : when(hits[0][1]), e: heard[last].e, on: [first, last] };
+    used = last;
+  });
+  return { out, score };
 }
 
 /**
@@ -108,10 +150,12 @@ function match(a, b) {
 export function align(known, heard, duration) {
   if (!known.length) return { lines: toLines(heard), timing: "words" };
   const lines = known.map((l) => ({ t: l.t, words: l.text.split(/\s+/).map((w) => ({ w })) })), flat = lines.flatMap((l) => l.words);
-  const pairs = match(flat.map((x) => key(x.w)), heard.map((x) => key(x.w)));
-  const matched = pairs.length >= 0.25 * Math.min(flat.length, heard.length) && pairs.length >= 3;
-  if (matched) for (const [i, j] of pairs) Object.assign(flat[i], { t: heard[j].t, e: heard[j].e });
-  const stamped = known[0].t !== null;
+  const mine = letters(flat.map((x) => x.w)), theirs = letters(heard.map((x) => x.w)), { out: places } = place(mine, theirs, heard);
+  together(lines, places);
+  const found = places.filter(Boolean).length, matched = found >= 0.25 * Math.min(flat.length, heard.length) && found >= Math.min(3, flat.length);
+  const stamped = known[0].t !== null, again = matched && !stamped ? sungAgain(lines, places, heard) : [];
+  if (matched) places.forEach((p, i) => { if (p) Object.assign(flat[i], { t: p.t, e: p.e }); });
+  if (matched && !stamped) guess(flat, places, heard, again);
   if (stamped) {
     // The stamps may come from another edit of the song, so slide them to where the words were heard.
     const gaps = lines.filter((l) => l.words[0].t !== undefined).map((l) => l.words[0].t - l.t).sort((a, b) => a - b);
@@ -129,14 +173,80 @@ export function align(known, heard, duration) {
     for (const l of lines) { l.words[0].t = from + ((to - from) * n) / flat.length; n += l.words.length; }
   }
   fill(flat, duration);
+  if (again.length) { for (const l of again) fill(l.words, l.words.at(-1).e ?? duration); lines.push(...again); lines.sort((a, b) => a.words[0].t - b.words[0].t); }
   return {
     lines: lines.map((l) => ({ words: l.words.map((w) => ({ w: w.w, t: clean(w.t), e: clean(w.e) })) })),
     timing: matched ? "words" : stamped ? "lines" : "rough",
   };
 }
 
+const PAUSE = 5; // seconds: nobody rests that long inside a line
+/** When a line was found partly here and partly much later, keeps the larger part. */
+function together(lines, places) {
+  let n = 0;
+  for (const { words } of lines) {
+    const parts = [];
+    let last = null;
+    for (let i = n; i < n + words.length; i++) {
+      if (!places[i]) continue;
+      if (!last || places[i].t - last.e > PAUSE) parts.push([]);
+      parts.at(-1).push(i);
+      last = places[i];
+    }
+    const best = parts.reduce((a, b) => (b.length > a.length ? b : a), []);
+    for (const p of parts) if (p !== best) for (const i of p) places[i] = null;
+    n += words.length;
+  }
+}
+
+/** Words that no sound was found for go where something else was heard between their neighbours: probably them, misheard. */
+function guess(flat, places, heard, again) {
+  const taken = (h) => again.some((l) => h.t >= l.from && h.t <= l.to);
+  for (let i = 0; i < flat.length; i++) {
+    if (places[i]) continue;
+    let k = i;
+    while (k < flat.length && !places[k]) k++;
+    const from = i ? places[i - 1].on[1] + 1 : 0, to = k < flat.length ? places[k].on[0] : heard.length, free = heard.slice(from, to).filter((h) => !taken(h)), n = k - i;
+    if (free.length >= 2 && free.length >= n * GUESS) for (let x = 0; x < n; x++) { const p = (x * free.length) / n, h = free[Math.floor(p)]; flat[i + x].t = h.t + (h.e - h.t) * (p % 1); }
+    i = k;
+  }
+}
+
+/** Lyrics often give a chorus once. Finds where its lines are sung again, in the stretches that no pasted word was found for. */
+function sungAgain(lines, places, heard) {
+  const at = [], spare = new Set(heard.keys()), out = [];
+  let n = 0;
+  for (const l of lines) { at.push(n); n += l.words.length; }
+  places.forEach((p) => { if (p) for (let k = p.on[0]; k <= p.on[1]; k++) spare.delete(k); });
+  // A stretch inside a line is part of that line.
+  lines.forEach((l, i) => { const own = places.slice(at[i], at[i] + l.words.length).filter(Boolean); if (own.length) for (let k = own[0].on[0]; k <= own.at(-1).on[1]; k++) spare.delete(k); });
+  const kinds = [...new Map(lines.map((l) => [l.words.map((w) => w.w).join(" "), l.words.map((w) => w.w)])).values()].map((words) => ({ words, ...letters(words) })).filter((k) => k.s.length >= 6);
+  for (let from = 0; from < heard.length; from++) {
+    if (!spare.has(from)) continue;
+    let to = from;
+    while (spare.has(to)) to++;
+    const look = (lo, hi) => {
+      if (hi - lo < 2) return;
+      const part = heard.slice(lo, hi), sound = letters(part.map((h) => h.w));
+      let best = null;
+      for (const k of kinds) {
+        const { out: p, score } = place(k, sound, part, TIGHT), hits = p.filter(Boolean), whole = [...k.s].reduce((s, c) => s + worth(c), 0);
+        if (hits.length >= 2 && score >= Math.max(3, REPEAT * whole) && (!best || score * (score / whole) > best.score)) best = { score: score * (score / whole), k, p, hits };
+      }
+      if (!best) return;
+      const first = lo + best.hits[0].on[0], last = lo + best.hits.at(-1).on[1];
+      out.push({ t: null, from: heard[first].t, to: heard[last].t, words: best.k.words.map((w, i) => ({ w, ...(best.p[i] && { t: best.p[i].t, e: best.p[i].e }) })) });
+      look(lo, first);
+      look(last + 1, hi);
+    };
+    look(from, to);
+    from = to;
+  }
+  return out;
+}
+
 /** Give words that were not matched a time between their neighbours. */
-function fill(words, duration, each = 0.32) {
+function fill(words, duration, each = 0.5) {
   let last = 0;
   for (const w of words) if (w.t !== undefined) { if (w.t < last) { delete w.t; delete w.e; } else last = w.t; }
   for (let i = 0; i < words.length; i++) {

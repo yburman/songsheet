@@ -196,3 +196,17 @@ test("Hebrew is matched whichever way it is spelled", () => {
   assert.equal(timing, "words");
   assert.deepEqual(lines.flatMap((l) => l.words.map((w) => w.t)), [0, 1, 2, 3]);
 });
+
+const SONG = "Paper lanterns drifting down the river\nCopper kettles singing in the rain\nEvery window keeps a little candle\nWaiting for the morning train";
+test("pasted words find their time by sound, even when nearly every word was misheard", () => {
+  const heard = said("pepper lantern sifting town a river couple kettle sinking in terrain never widow keep the riddle handle wading four the mourning drain", 0, 1);
+  const { lines, timing } = align(parseLyrics(SONG), heard, 40);
+  assert.equal(timing, "words");
+  lines.map((l) => l.words[0].t).forEach((t, i) => assert.ok(Math.abs(t - [0, 6, 11, 17][i]) <= 1, `line ${i} at ${t}`));
+});
+test("lines pasted once are shown again where they are sung again", () => {
+  const [a, b, c, d] = SONG.split("\n"), sung = [a, b, c, d, c, d, a], heard = sung.flatMap((l, i) => said(l, i * 10, 0.5)), { lines } = align(parseLyrics(SONG), heard, 80);
+  assert.deepEqual(texts(lines), sung);
+  lines.forEach((l, i) => assert.ok(Math.abs(l.words[0].t - i * 10) < 0.6));
+  assert.deepEqual(texts(align(parseLyrics(SONG), [...heard, ...said("yellow tractors rolling over mountains tonight", 72, 0.5)], 80).lines), sung); // nothing is made up for other words
+});

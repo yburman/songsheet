@@ -8,7 +8,7 @@ const letters = (w) => w.normalize("NFKD").replace(/[^א-ת]/g, "").replace(/[ך
 /** Other alphabets are compared too, but only with texts that use them (`any`). */
 const spelled = (w, any) => letters(w) || (any ? w.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "") : "");
 /** What is said aloud for a written word. God's name is never read as it is spelled. */
-function spoken(w, any) {
+export function spoken(w, any) {
   const s = spelled(w, any);
   if (/^[ובכלמש]?(יהוה|השמ|יי)$/.test(s)) return `${s.length > 3 && !s.startsWith("יהוה") && !s.startsWith("השמ") ? s[0] : ""}אדני`;
   if (s === "ה" || s === "בה" || s === "לה") return /['’׳]/.test(w) ? `${s.slice(0, -1)}אדני` : s;
@@ -24,9 +24,9 @@ for (const [group, cost] of [["כק", 0.1], ["כח", 0.1], ["קח", 0.5], ["טת
   ALIKE.set(group, cost); ALIKE.set(group[1] + group[0], cost);
 }
 const SIGH = /^(אוי|יוי|הו|אוהו|אה|אהה|היי|ווי)[^א-ת]*$/; // sung in between, never part of a passage
-const swap = (a, b) => (a === b ? 0 : SOFT.has(a) && SOFT.has(b) ? 0.2 : ALIKE.get(a + b) ?? 1);
+export const swap = (a, b) => (a === b ? 0 : SOFT.has(a) && SOFT.has(b) ? 0.2 : ALIKE.get(a + b) ?? 1);
 const alone = (a) => (SOFT.has(a) ? 0.15 : 1);
-const worth = (a) => (SOFT.has(a) ? 0.25 : 1); // what a letter that fits counts for
+export const worth = (a) => (SOFT.has(a) ? 0.25 : 1); // what a letter that fits counts for
 
 const SEED = 6;
 /** Prepares the texts, one passage a line, for searching. With `any`, words in every alphabet count, not only Hebrew. */
