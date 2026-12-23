@@ -3,6 +3,8 @@ import { bookChart, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords } fro
 import { canSeparate } from "../analysis/index.js";
 import { isHebrew, rightPassages } from "../analysis/passages.js";
 import * as library from "../data/library.js";
+import { news as lessons } from "../data/spread.js";
+import { unlearn } from "../learn.js";
 import { canFlip, flip, LONGEST_PASTE, pastedChart, readPaste, siteName } from "../songbook/pasted.js";
 import { videoId } from "../sources.js";
 import { arrangeTab } from "../tab/arrange.js";
@@ -58,15 +60,23 @@ export async function openSong(id, { addRecording, forget }) {
 
 /** Hebrew songs heard before the app knew the prayer book get their prayers and verses put right when they are opened. */
 async function lookForPassages(mine) {
-  if (chart.passages !== undefined || !chart.heard.length || !isHebrew(chart.heard)) return;
+  if (chart.passages !== undefined || chart.learned?.words || !chart.heard.length || !isHebrew(chart.heard)) return;
   try {
     const { words, found } = await rightPassages(chart.heard);
-    if (mine !== song) return;
+    if (mine !== song || chart.learned?.words) return;
     chart.passages = found;
     if (found) { chart.heard = roundWords(words); steadily(relay); }
     saveSoon();
   } catch (e) { console.warn("texts", e); } // tried again next time
 }
+
+/** Another song taught this one something while it was open. */
+lessons.addEventListener("learned", ({ song: { id, chart: c } }) => {
+  if (song?.id !== id) return;
+  const { learned, raw, book, ...rest } = chart, typed = chart.lyrics.trim() && !learned?.lyrics; // typed a moment ago, and not saved yet
+  chart = { ...rest, heard: c.heard, chords: c.chords, ...(c.book && { book: c.book }), ...(c.raw && { raw: c.raw }), ...(c.learned && { learned: c.learned }), ...(!typed && { lyrics: c.lyrics }) };
+  steadily(relay);
+});
 
 export function closeSong() {
   opened++;
@@ -122,7 +132,7 @@ function relay() {
       : "No words were heard in this song, so here are the chords in order. You can paste the lyrics.")
     : timing === "hand" ? (chart.lyrics.trim() ? "Which word each chord sits on is a guess. Verses and choruses are matched to the chart, and chords are spread out evenly." : "The database has no lyrics.")
     : timing === "pasted" && canFlip(chart.book.text) ? "Sites write chords over Hebrew in different directions. If the order looks backwards, turn it around."
-    : timing === "words" && WEAK[chart.model] && !chart.lyrics.trim() ? WEAK[chart.model]
+    : timing === "words" && WEAK[chart.model] && !chart.lyrics.trim() && !chart.learned?.words ? WEAK[chart.model]
     : timing === "rough" ? "These lyrics could not be matched to the singing, so chords may sit over the wrong words."
       : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "", timing === "pasted" && canFlip(chart.book.text) ? button("inline", "Turn the chords around", () => { rewrite(flip(chart.book.text)); relay(); saveSoon(); }) : timing === "hand" && !chart.lyrics.trim() && button("inline", "Paste them", editBox));
   render();
@@ -137,6 +147,7 @@ function rewrite(text) {
 
 /** Says where the chords came from, and how far to trust them. */
 function drawOrigin() {
+  drawLearned();
   const { book } = chart, timed = isTimed(chart), kids = [], more = [];
   const was = $("origin").querySelector("details")?.open;
   if (!hasChords(chart)) return $("origin").replaceChildren();
@@ -148,7 +159,7 @@ function drawOrigin() {
     const n = book.others?.versions.length ?? 1;
     if (n > 1) {
       kids.push(" ", button("inline", `Version ${book.others.pick + 1} of ${n}: show next`, () => {
-        chart = { ...bookChart(book, book.others.versions, (book.others.pick + 1) % n, chart.lyrics), offset: chart.offset, ...(chart.tab && { tab: chart.tab }) };
+        chart = { ...bookChart(book, book.others.versions, (book.others.pick + 1) % n, chart.lyrics), offset: chart.offset, ...(chart.tab && { tab: chart.tab }), ...(chart.learned && { learned: chart.learned }) };
         head();
         relay();
         saveSoon();
@@ -159,11 +170,20 @@ function drawOrigin() {
     if (chart.model === "cohere") more.push(" This browser could not run the strongest lyrics model, so a smaller one wrote down the words and may have made more mistakes. The strongest one needs Chrome or Edge on a computer with a recent graphics chip.");
     if (chart.part) more.push(` Only the first ${clock(chart.duration)} of this song was heard. Add it again and keep listening to get the rest.`);
   }
-  if (timed && book?.agree) kids.push(el("b", "", "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);
+  if (timed && book?.agree) kids.push(el("b", "", book.site ? `Heard by AI, checked against the chords from ${siteName(book.site)}.` : "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);
   else if (timed) kids.push(el("b", "", "Heard by AI, so expect some mistakes."), book ? " The chord database has a chart under this name, but it doesn't fit your recording, so it wasn't used." : "");
   const box = el("details", "", el("summary", "", kids.shift().textContent.replace(/\.$/, "")), el("p", "", ...kids, ...more));
   box.open = !!was;
   $("origin").replaceChildren(box);
+}
+
+/** Says what came from the person's other songs, and offers to go without it. */
+function drawLearned() {
+  const { words, lyrics, chords } = chart.learned ?? {}, from = (x) => (x.title === song.title ? "your other copy of this song" : `your song “${x.title}”`);
+  const text = [words && !chart.lyrics.trim() && `Recognized from ${from(words)}, so the words that match were written from it.`, lyrics && `The lyrics come from ${from(lyrics)}.`,
+    chords && `The chord names were filled in from ${from(chords)}.`].filter(Boolean).join(" ");
+  $("learned").hidden = !text;
+  $("learned").replaceChildren(text, " ", button("inline", lyrics ? "Remove them" : "Use only what was heard", () => { chart = unlearn(chart); steadily(relay); saveSoon(); }));
 }
 
 const bend = () => view.capo - view.shift; // how far shapes sit below the recorded chords
@@ -406,8 +426,10 @@ function editBox() {
     if (sheet && !copied) { error.textContent = "There are no chords in that text. Write them in square brackets, such as [G]."; return; }
     const moved = youtube !== song.youtube;
     Object.assign(song, { title: title.input.value.trim() || song.title, artist: artist.input.value.trim(), youtube });
-    if (!sheet) chart.lyrics = words.input.value;
-    else if (copied !== sheet) rewrite(copied);
+    if (!sheet) {
+      if (chart.learned?.lyrics && words.input.value !== chart.lyrics) { const { lyrics: _, ...rest } = chart.learned; chart.learned = words.input.value.trim() ? rest : { off: true }; } // theirs now
+      chart.lyrics = words.input.value;
+    } else if (copied !== sheet) rewrite(copied);
     if (moved) { chart.offset = 0; delete view.sound; usePlayer(best()); }
     head();
     relay();

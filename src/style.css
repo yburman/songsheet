@@ -197,7 +197,7 @@ footer { position: fixed; z-index: 2; bottom: 0; left: 0; right: 0; background: 
 
 /* Full screen: just the song */
 #smaller, #larger, #leave { display: none; min-width: 3.5rem; }
-.stage header, .stage #shapes, .stage #origin, .stage #note, .stage #source, .stage .track, .stage #speed, .stage #loop, .stage #show, .stage #pane-tab .bar, .stage #tab-origin { display: none; }
+.stage header, .stage #shapes, .stage #origin, .stage #learned, .stage #note, .stage #source, .stage .track, .stage #speed, .stage #loop, .stage #show, .stage #pane-tab .bar, .stage #tab-origin { display: none; }
 .stage #source.need:not([hidden]) { display: flex; }
 .stage #smaller, .stage #larger, .stage #leave { display: block; } .stage #play { order: -1; }
 .stage #sheet, .stage #view-strum { padding-top: max(1.25rem, env(safe-area-inset-top)); }

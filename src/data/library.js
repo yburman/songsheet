@@ -34,6 +34,13 @@ export async function save(song) {
   tell();
   return next;
 }
+/** Put `next` in place of `was`, unless the song was changed or removed in the meantime. Resolves to whether it was. */
+export async function swap(was, next) {
+  let done = false;
+  await run("songs", "readwrite", (s) => { s.get(was.id).onsuccess = ({ target }) => { if (target.result?.updated === was.updated) { s.put(next); done = true; } }; });
+  if (done) tell();
+  return done;
+}
 export async function remove(id) {
   await run("songs", "readwrite", (s) => s.delete(id));
   await run("audio", "readwrite", (s) => s.delete(id));

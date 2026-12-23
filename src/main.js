@@ -4,6 +4,8 @@ import { languageOf } from "./analysis/words.js";
 import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, tabChart } from "./chart.js";
 import * as library from "./data/library.js";
 import { removed } from "./data/online.js";
+import { startLearning, taught } from "./data/spread.js";
+import { kin, trust } from "./learn.js";
 import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
 import { charts, search } from "./songbook/book.js";
@@ -178,6 +180,8 @@ $("link").oninput = async () => {
   offerListening(id);
   $("search").hidden = !!id;
   if (!id) return;
+  const mine = (await library.list().catch(() => [])).find((s) => s.youtube === id);
+  if (mine && current()) $("link-help").replaceChildren("You already have this video as ", Object.assign(el("a", "", mine.title), { href: `#${mine.id}` }), ". You can still add it again.");
   try {
     const guesses = await videoDetails(id);
     let best = guesses[0];
@@ -273,7 +277,7 @@ form.onsubmit = async (e) => {
   if (!added && !shared) {
     fail("");
     try {
-      const song = await library.save({ ...about, chart: pasted ? { ...pasted, ...(tab && { tab }) } : match ? { ...bookChart(match, await charts(match), 0, lyrics), ...(tab && { tab }) } : tabChart(tab) });
+      const song = await library.save(await taught({ ...about, chart: pasted ? { ...pasted, ...(tab && { tab }) } : match ? { ...bookChart(match, await charts(match), 0, lyrics), ...(tab && { tab }) } : tabChart(tab) }));
       clearForm();
       location.hash = song.id;
     } catch (err) { fail(err.message); }
@@ -285,7 +289,9 @@ form.onsubmit = async (e) => {
   busy(true);
   $("doing").textContent = title;
   try {
-    const asked = $("language").value, language = (asked === "auto" && (languageOf(`${title} ${artist}`) ?? languageOf(lyrics, 0.5))) || asked || null, onStep = (step, f) => { $("step").textContent = step; $("bar").value = f; };
+    // A song that was heard before is in the same language, so there is no need to find that out again.
+    const before = async () => (await library.list().catch(() => [])).find((s) => kin(s, about) && s.chart.language && trust(s.chart) > 1)?.chart.language;
+    const asked = $("language").value, language = (asked === "auto" && (languageOf(`${title} ${artist}`) ?? languageOf(lyrics, 0.5) ?? (await before()))) || asked || null, onStep = (step, f) => { $("step").textContent = step; $("bar").value = f; };
     let video = null;
     if (shared) {
       $("watch").hidden = false;
@@ -305,7 +311,8 @@ form.onsubmit = async (e) => {
     if (video) { chart.offset = video.offset; if (video.part) chart.part = true; }
     if (tab) chart.tab = tab;
     if (replaces) chart.view = { ...chart.view, ...replaces.chart.view };
-    const song = await library.save({ ...about, chart });
+    onStep("Comparing it with your other songs", 0.99);
+    const song = await library.save(await taught({ ...about, chart }));
     // The chart is what matters. If the recording doesn't fit on the device, it can be added again later.
     if (!video) await library.setAudio(song.id, added).catch(() => {});
     // The guitar takes longest to find, so that happens while the song is already open.
@@ -410,4 +417,5 @@ async function route() {
 addEventListener("hashchange", () => { if (location.hash.length > 1 && !isSent(location.hash.slice(1))) fail(""); route(); });
 route();
 startStrumming(document.querySelector(".hero"));
+startLearning();
 startOnline(library.changes, async () => { if (!$("home").hidden) await drawLibrary(); });

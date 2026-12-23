@@ -116,6 +116,9 @@
     <li><b>Words.</b> The app works out which language is sung, then uses the speech recognition model that knows it best. On clear singing the best one gets nearly every word. Loud guitars, echo and mumbling still cause mistakes, and so does listening at double speed: on five test songs, wrong words went from 15 to 25 in 100. Hebrew has a model of its own, trained on Hebrew speech. Because it knows everyday Hebrew best, what it hears is also compared with the Bible and the prayer book, and a passage that matches is written from the text. That part is not AI, and songs with words of their own are left as heard. The strongest models need a computer, and work fastest in Chrome or Edge, which let them use the graphics chip. Phones use a small model that makes many mistakes, most of all outside English, so add songs on a computer when you can. Pasting the lyrics still gives the best page.</li>
     <li><b>The guitar.</b> On a computer, another network pulls the recording apart into instruments, so the guitar can be written down as a tab.</li>
   </ul>
+  <h2>Learning from your own songs</h2>
+  <p>Every song you add helps with the others. Words you paste are remembered, so when another recording sings them, the app recognizes the song and writes the matching words from yours. Songs you already saved are updated the same way, usually within seconds. Chords you bring from a website fill in the chord names of a recording with the same title and artist. This is matching, not AI, and it happens on your device.</p>
+  <p>Lyrics you typed or pasted are never changed, and neither are your capo, key and chord swaps. A song that learned something says so, with a button to go back to only what was heard.</p>
   <h2>Guitar tabs</h2>
   <p>A tab shows which string and fret to play, note by note. It is kept apart from the chords: a song can have either, or both side by side.</p>
   <ul>
@@ -175,6 +178,7 @@
     <div id="pane-chords">
     <div id="shapes" role="group" aria-label="Chords in this song"></div>
     <div id="origin" class="hint"></div>
+    <p id="learned" class="hint" dir="auto" hidden></p>
     <p id="shift-note" class="hint" hidden></p>
     <p id="note" class="hint" hidden></p>
     <div id="sheet"></div>

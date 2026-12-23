@@ -1,5 +1,7 @@
 // A chart is what gets saved for a song: what was heard, plus the reader's own lyrics and settings.
 // { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple, swaps }, book?, tab?, model?, passages? }
+// `learned` tells what came from the person's other songs: { words?, chords?, lyrics? }, each { id, title, stamp }, or { off: true } when they
+// turned that down. `raw` then keeps what was heard before: { heard, chords, book } (see learn.js).
 // `model` wrote down the words. `passages` is the part of them that came from a prayer or the Bible, once that was looked for.
 // `tab` is a guitar tab kept beside the chords: { source: "pasted" | "ai", text }. A song can have a tab and no chords at all.
 // `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
@@ -54,8 +56,12 @@ export function bookChart(song, versions, pick = 0, lyrics = "") {
  * Where both have the same chord in the same place, the database's fuller name (Em7 for Em) is used. Timing stays as heard.
  */
 export function checkAgainst(chart, song, texts) {
-  const found = texts.map((t) => compare(typeof t === "string" ? parseChart(t).flatMap((p) => p.chords) : t, chart.chords)).filter((c) => c.fits).sort((a, b) => b.score - a.score)[0];
-  if (!found) return { ...chart, book: { agree: 0, title: song.title, artist: song.artist, sections: [] } };
+  return nameChords(chart, song, texts.map((t) => (typeof t === "string" ? parseChart(t).flatMap((p) => p.chords) : t))) ?? { ...chart, book: { agree: 0, title: song.title, artist: song.artist, sections: [] } };
+}
+/** The same with lists of chords. Null when none of them fits. */
+export function nameChords(chart, song, lists) {
+  const found = lists.map((l) => compare(l, chart.chords)).filter((c) => c.fits).sort((a, b) => b.score - a.score)[0];
+  if (!found) return null;
   const named = new Map(found.pairs().map(([written, heard]) => [heard, written])), up = (pc) => (pc + found.shift) % 12;
   const chords = chart.chords.map((c) => { const w = named.get(c); return w && w.q !== "5" ? { ...c, q: w.q, bass: up(w.bass) } : c; });
   return { ...chart, chords, book: { agree: Math.round(found.agree * 100) / 100, title: song.title, artist: song.artist, sections: [] } };

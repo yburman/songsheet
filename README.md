@@ -39,6 +39,7 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 | Beats and bars | `src/analysis/beatnet.js`, `public/models` | AI (Beat This!) |
 | Words | `src/analysis/words.js` picks the model for the language, `lyrics.worker.js` runs it, `parakeet.js` for Russian, Swedish and Ukrainian | AI (Cohere Transcribe 2, ivrit.ai, Whisper, Parakeet) |
 | Prayers and Bible verses in Hebrew songs | `src/analysis/texts.js` compares heard words with `public/texts/he.txt`, made by `tools/texts.py` | Text matching |
+| Words and chord names from the person's other songs | `src/learn.js` decides, `src/analysis/known.js` compares, `src/data/spread.js` updates saved songs | Text matching |
 | Which language is sung | `src/analysis/lyrics.worker.js` | AI (Whisper) |
 | Guitar out of the band | `src/analysis/stems.worker.js` | AI (Demucs) |
 | Fitting pasted lyrics, laying out the page | `src/analysis/lyrics.js`, `sheet.js` | text matching |
