@@ -37,6 +37,7 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 | Chords | `src/analysis/chords.js`, `public/models` | AI (lv-chordia) |
 | Beats and bars | `src/analysis/beatnet.js`, `public/models` | AI (Beat This!) |
 | Words | `src/analysis/words.js` picks the model for the language, `lyrics.worker.js` runs it, `parakeet.js` for Russian, Swedish and Ukrainian | AI (Cohere Transcribe 2, ivrit.ai, Whisper, Parakeet) |
+| Prayers and Bible verses in Hebrew songs | `src/analysis/texts.js` compares heard words with `public/texts/he.txt`, made by `tools/texts.py` | Text matching |
 | Which language is sung | `src/analysis/lyrics.worker.js` | AI (Whisper) |
 | Guitar out of the band | `src/analysis/stems.worker.js` | AI (Demucs) |
 | Fitting pasted lyrics, laying out the page | `src/analysis/lyrics.js`, `sheet.js` | text matching |
@@ -53,6 +54,8 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 To swap a model or move a step to a server, change its function in `src/analysis/index.js`.
 
 ## Credits
+Hebrew texts from [Sefaria](https://www.sefaria.org/texts): the Bible and older prayer books are public domain, the Edot HaMizrach siddur by Shaliehsaboo is CC0, and the siddurim, machzorim and selichot of Metsudah Publications, New York are [CC BY](https://creativecommons.org/licenses/by/4.0/). Vowel marks and repeated passages were removed. The candle-lighting prayer follows [Hebrew Wikisource](https://he.wikisource.org/wiki/סדר_הדלקת_נרות_שבת).
+
 Chords from Chordonomicon by Kantarelis, Thomas, Lyberatos, Dervakos and Stamou ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)), cut down and repacked. Song names from [Exgeds](https://huggingface.co/datasets/Exgeds/almost-a-million-spotify-tracks) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and maharshipandya's Spotify tracks dataset (BSD).
 
 Chord model from [lv-chordia](https://pypi.org/project/lv-chordia/) (MIT), converted to ONNX. [Guitab](https://github.com/DanieleMorotti/guitab) by Daniele Morotti for tabs (code MIT, model [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), downloaded from its own page). [Cohere Transcribe 2](https://huggingface.co/onnx-community/cohere-transcribe-2.0-ONNX) (Apache 2.0). Hebrew model by [ivrit.ai](https://huggingface.co/ivrit-ai/whisper-large-v3-turbo) (Apache 2.0), [converted](https://huggingface.co/instush/ivrit-whisper-large-v3-turbo-timestamped-onnx) by instush. [Whisper](https://huggingface.co/onnx-community/whisper-base_timestamped) by OpenAI. [Parakeet TDT 0.6B](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) by NVIDIA (CC BY 4.0). [Beat This!](https://github.com/CPJKU/beat_this) (MIT). [Demucs](https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx) by Meta (MIT). [ONNX Runtime](https://onnxruntime.ai) (MIT). [Transformers.js](https://github.com/huggingface/transformers.js) (Apache 2.0). [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT).

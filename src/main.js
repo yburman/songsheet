@@ -224,7 +224,7 @@ form.onsubmit = async (e) => {
   busy(true);
   $("doing").textContent = title;
   try {
-    const asked = $("language").value, language = (asked === "auto" && languageOf(`${title} ${artist}`)) || asked || null, onStep = (step, f) => { $("step").textContent = step; $("bar").value = f; };
+    const asked = $("language").value, language = (asked === "auto" && (languageOf(`${title} ${artist}`) ?? languageOf(lyrics, 0.5))) || asked || null, onStep = (step, f) => { $("step").textContent = step; $("bar").value = f; };
     let video = null;
     if (shared) {
       $("watch").hidden = false;

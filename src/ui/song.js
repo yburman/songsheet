@@ -1,6 +1,7 @@
 // The song page: chords over lyrics, strumming, capo, key and playback.
-import { bookChart, hasChords, isTimed, layOut, LONGEST_LYRICS } from "../chart.js";
+import { bookChart, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords } from "../chart.js";
 import { canSeparate } from "../analysis/index.js";
+import { isHebrew, rightPassages } from "../analysis/passages.js";
 import * as library from "../data/library.js";
 import { videoId } from "../sources.js";
 import { arrangeTab } from "../tab/arrange.js";
@@ -51,6 +52,19 @@ export async function openSong(id, { addRecording, forget }) {
   usePlayer(best());
   chordsAt = 0;
   put(0);
+  lookForPassages(song);
+}
+
+/** Hebrew songs heard before the app knew the prayer book get their prayers and verses put right when they are opened. */
+async function lookForPassages(mine) {
+  if (chart.passages !== undefined || !chart.heard.length || !isHebrew(chart.heard)) return;
+  try {
+    const { words, found } = await rightPassages(chart.heard);
+    if (mine !== song) return;
+    chart.passages = found;
+    if (found) { chart.heard = roundWords(words); steadily(relay); }
+    saveSoon();
+  } catch (e) { console.warn("texts", e); } // tried again next time
 }
 
 export function closeSong() {
@@ -93,6 +107,11 @@ function head() {
 
 function note(text, act) { $("note").replaceChildren(text, ...(act ? [" ", act] : [])); $("note").hidden = !text; }
 
+const WEAK = {
+  "whisper-base": "A small lyrics model wrote down these words, so expect many mistakes. Add the song on a computer with 8 GB of memory or more to use a stronger one, or paste the lyrics.",
+  "whisper-small": "The best lyrics model for this language could not be loaded, so a weaker one wrote down these words. Add the song again to retry, or paste the lyrics.",
+};
+
 /** Work out the rows again after the lyrics change. */
 function relay() {
   const { rows: r, timing } = layOut(chart);
@@ -101,6 +120,7 @@ function relay() {
   note(timing === "none" ? (chart.wordsFailed ? "The lyrics model could not be loaded, so here are the chords in order. You can paste the lyrics instead."
       : "No words were heard in this song, so here are the chords in order. You can paste the lyrics.")
     : timing === "hand" ? (chart.lyrics.trim() ? "Which word each chord sits on is a guess. Verses and choruses are matched to the chart, and chords are spread out evenly." : "The database has no lyrics.")
+    : timing === "words" && WEAK[chart.model] && !chart.lyrics.trim() ? WEAK[chart.model]
     : timing === "rough" ? "These lyrics could not be matched to the singing, so chords may sit over the wrong words."
       : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "", timing === "hand" && !chart.lyrics.trim() && button("inline", "Paste them", editBox));
   render();
@@ -123,6 +143,8 @@ function drawOrigin() {
       }));
     }
   } else {
+    if (chart.passages) more.push(" Some of the words were recognized as a prayer or a Bible passage, so they were written from the text.");
+    if (chart.model === "cohere") more.push(" This browser could not run the strongest lyrics model, so a smaller one wrote down the words and may have made more mistakes. The strongest one needs Chrome or Edge on a computer with a recent graphics chip.");
     if (chart.part) more.push(` Only the first ${clock(chart.duration)} of this song was heard. Add it again and keep listening to get the rest.`);
   }
   if (timed && book?.agree) kids.push(el("b", "", "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);

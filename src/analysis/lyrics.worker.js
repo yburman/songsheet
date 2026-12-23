@@ -3,7 +3,8 @@
 import { AutoProcessor, Tensor, WhisperForConditionalGeneration, env, pipeline } from "@huggingface/transformers";
 import wasm from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import mjs from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
-import { LANGUAGES, isNoise, unstick } from "./words.js";
+import { quietest } from "./audio.js";
+import { LANGUAGES, isNoise, loopIn, unloop, unstick } from "./words.js";
 
 env.backends.onnx.wasm.numThreads = 1; // threads would need page isolation, which GitHub Pages can't set
 env.backends.onnx.wasm.wasmPaths = { wasm, mjs };
@@ -20,7 +21,7 @@ const MODELS = {
   "whisper-small": { name: "onnx-community/whisper-small_timestamped", revision: "65caa70f294b46e1c33ff820aae6b16d048ab818", dtype: "q8", size: 250e6 },
   "whisper-base": { name: "onnx-community/whisper-base_timestamped", revision: "608c49e61301901684bc36cac8f74b95ff6b5a8e", dtype: "q8", size: 80e6 },
 };
-let model = null, speech = null, chip = false, sure = false, teller = null;
+let kind = null, model = null, speech = null, chip = false, sure = false, teller = null;
 
 /** Adds up the downloads of a model's files. */
 function counter(size, progress) {
@@ -34,13 +35,23 @@ function counter(size, progress) {
 const open = (device, progress = () => {}) => pipeline("automatic-speech-recognition", model.name, { revision: model.revision, dtype: model.dtype, device, progress_callback: counter(model.size, progress) });
 
 async function hear(audio, language) {
-  const { text, chunks } = await speech(audio, { return_timestamps: "word", language, ...(!model.name.includes("cohere") && { task: "transcribe" }) });
+  // Nobody sings ten pieces of a word a second. The limit keeps a stuck model from going on for minutes.
+  const { text, chunks } = await speech(audio, { return_timestamps: "word", language, ...(!model.name.includes("cohere") && { task: "transcribe" }), ...(language === "he" && { max_new_tokens: Math.round((10 * audio.length) / RATE) + 20 }) });
   if (chip && isNoise(text)) throw new Error("wrong answer");
   return chunks;
 }
 
+/** The sung words of an answer, timed within the song. Notes such as "[music]" are left out. */
+function toWords(chunks, audio, start, language) {
+  const end = audio.length / RATE;
+  return chunks
+    .filter((c) => c.timestamp[0] !== null && c.timestamp[0] < end && !/^[\s[(♪*]/.test(c.text.trim() || " ") && !(language === "en" && /^u+m+\W*$/i.test(c.text.trim())))
+    .map((c) => ({ w: c.text.trim(), t: start + c.timestamp[0], e: start + Math.min(c.timestamp[1] ?? c.timestamp[0] + 0.4, end) }));
+}
+
 const jobs = {
-  async load({ kind }, progress) {
+  async load({ kind: wanted }, progress) {
+    kind = wanted;
     model = MODELS[kind];
     const adapter = model.chip ? await navigator.gpu?.requestAdapter().catch(() => null) : null;
     chip = !!adapter && !adapter.info?.isFallbackAdapter;
@@ -67,16 +78,21 @@ const jobs = {
         console.warn("graphics chip", e);
         chip = false;
         speech?.dispose().catch(() => {});
-        if (model.plain) model = MODELS[model.plain];
+        if (model.plain) { kind = model.plain; model = MODELS[kind]; }
         speech = await open("wasm");
-        progress({ slow: true });
+        progress({ slow: true, kind });
       }
     }
     chunks ??= await hear(audio, language);
-    const end = audio.length / RATE;
-    return unstick(chunks
-      .filter((c) => c.timestamp[0] !== null && c.timestamp[0] < end && !/^[\s[(♪*]/.test(c.text.trim() || " ") && !(language === "en" && /^u+m+\W*$/i.test(c.text.trim())))
-      .map((c) => ({ w: c.text.trim(), t: start + c.timestamp[0], e: start + Math.min(c.timestamp[1] ?? c.timestamp[0] + 0.4, end) })));
+    const words = toWords(chunks, audio, start, language);
+    if (!loopIn(words) || audio.length < 10 * RATE) return unstick(unloop(words));
+    // A model that got stuck on a phrase misses everything after it, so give it the two halves one at a time.
+    const half = quietest(audio.subarray(0, Math.round(audio.length / 2) + 3 * RATE), RATE), halves = [];
+    for (const [from, to] of [[0, half], [half, audio.length]]) {
+      const part = audio.slice(from, to);
+      halves.push(...unstick(unloop(toWords(await hear(part, language), part, start + from / RATE, language))));
+    }
+    return halves;
   },
   /** How much a piece of sound is like each language we offer: { en: 0.9, … }. Uses the small Whisper. */
   async tell({ audio }, progress) {

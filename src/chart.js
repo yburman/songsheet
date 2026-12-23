@@ -1,5 +1,6 @@
 // A chart is what gets saved for a song: what was heard, plus the reader's own lyrics and settings.
-// { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple, swaps }, book?, tab? }
+// { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple, swaps }, book?, tab?, model?, passages? }
+// `model` wrote down the words. `passages` is the part of them that came from a prayer or the Bible, once that was looked for.
 // `tab` is a guitar tab kept beside the chords: { source: "pasted" | "ai", text }. A song can have a tab and no chords at all.
 // `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
 // `checked` tells whether the database chart's key matches the real recording's, the only sign that it belongs to the song.
@@ -14,11 +15,13 @@ export const LONGEST_LYRICS = 12000;
 // The same steps a sent song is stored in (see share.js), so it is laid out identically on every device.
 const to = (step) => (x) => Math.round(x * step) / step, round = to(100), word = to(50), length = to(20);
 
+export const roundWords = (words) => words.map((w) => ({ w: w.w, t: word(w.t), e: round(word(w.t) + length(w.e - w.t)) }));
+
 export function makeChart(heard, lyrics = "") {
   return {
     ...heard, duration: round(heard.duration), bpm: round(heard.bpm), beats: heard.beats.map(round),
     chords: heard.chords.map((c) => ({ ...c, start: round(c.start), end: round(c.end) })),
-    heard: heard.heard.map((w) => ({ w: w.w, t: word(w.t), e: round(word(w.t) + length(w.e - w.t)) })),
+    heard: roundWords(heard.heard),
     lyrics: lyrics.slice(0, LONGEST_LYRICS), offset: 0, view: { capo: 0, shift: 0, simple: false },
   };
 }

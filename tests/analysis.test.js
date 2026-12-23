@@ -8,7 +8,8 @@ import { stretcher } from "../src/analysis/stretch.js";
 import { arrangeTab } from "../src/tab/arrange.js";
 import { countBeats } from "../src/analysis/beats.js";
 import { strumming } from "../src/analysis/strumming.js";
-import { LANGUAGES, earsFor, isNoise, languageOf, mostLikely, unstick } from "../src/analysis/words.js";
+import { correct, openTexts } from "../src/analysis/texts.js";
+import { LANGUAGES, earsFor, isNoise, languageOf, loopIn, mostLikely, unloop, unstick } from "../src/analysis/words.js";
 
 const said = (text, t, step = 0.5) => text.split(" ").map((w, i) => ({ w, t: t + i * step, e: t + (i + 1) * step }));
 
@@ -151,4 +152,47 @@ test("a stuck model's repeats are dropped, sung repeats are kept", () => {
   assert.equal(unstick(said(Array(40).fill("na").join(" "), 0, 0.02)).length < 20, true);
   assert.equal(unstick(said(Array(20).fill("na").join(" "), 0, 0.25)).length, 20);
   assert.ok(isNoise("!!!!!!!!!!!!!!!!!!!!")); assert.ok(!isNoise("שערי שמים פתח לנו")); assert.ok(!isNoise("Oh! Oh! Oh! Oh!"));
+});
+
+const TEXT = openTexts([
+  "בראשית ברא אלהים את השמים ואת הארץ והארץ היתה תהו ובהו וחשך על פני תהום ורוח אלהים מרחפת על פני המים",
+  "יהוה רעי לא אחסר בנאות דשא ירביצני על מי מנחות ינהלני נפשי ישובב ינחני במעגלי צדק למען שמו",
+].join("\n"));
+
+test("a misheard verse gets its real words, in time", () => {
+  const heard = said("שלום חברים טובים אדוני רואי לא אכסר בנאות דשה ירביטסני אל מי מנוחות ינהלני אוי אוי נפשי ישוביב", 0), { words, found } = correct(heard, TEXT);
+  const text = words.map((w) => w.w).join(" ");
+  assert.match(text, /^שלום חברים טובים/);
+  assert.match(text, /לא אחסר בנאות דשא ירביצני על מי/);
+  assert.match(text, /ינהלני אוי אוי נפשי/);
+  assert.ok(found > 0.6 && found < 1);
+  words.forEach((w, i) => assert.ok(w.e > w.t && (!i || w.t >= words[i - 1].t)));
+});
+
+test("words of a song's own are left alone", () => {
+  const heard = said("אתמול הלכתי לים עם הכלב שלי ואכלנו גלידה על החוף כל הערב", 0), r = correct(heard, TEXT);
+  assert.equal(r.found, 0);
+  assert.deepEqual(r.words, heard);
+});
+
+test("a stuck speech model is noticed and cut short", () => {
+  const stuck = said(`one two ${"hey you ".repeat(40)}three`, 0, 0.1);
+  assert.deepEqual(loopIn(stuck), { at: 2, size: 2, times: 40 });
+  assert.equal(unloop(stuck).length, 2 + 16 + 1);
+  const sung = said(`${"la ".repeat(16)}end`, 0);
+  assert.equal(unloop(sung).length, 17);
+  assert.equal(loopIn(said("la la la la we go home", 0)), null);
+});
+
+test("pasted lyrics are written out as they are sung", () => {
+  const lines = (t) => parseLyrics(t).map((l) => l.text);
+  assert.deepEqual(lines("AD LIB:\none two\nthree four\n(x2)\n\nChorus:\nfive six x2\n\nBALLAD:\nShe said:"), ["one two", "three four", "one two", "three four", "five six", "five six", "She said:"]);
+  assert.deepEqual(lines(",אֶחָד שְׁנַיִם\n,’שָׁלוֹשׁ אוֹהֲבֵי הַ"), ["אֶחָד שְׁנַיִם,", "שָׁלוֹשׁ אוֹהֲבֵי הַ',"]);
+  assert.deepEqual(lines("10 x 2 is not a mark here\nI want 2 x"), ["10 x 2 is not a mark here", "I want 2 x"]);
+});
+
+test("Hebrew is matched whichever way it is spelled", () => {
+  const { lines, timing } = align(parseLyrics("קֹדֶשׁ לַיְלָה\nבַּהַ' חָכְמָה"), said("קודש לילה בהשם חוכמה", 0, 1), 10);
+  assert.equal(timing, "words");
+  assert.deepEqual(lines.flatMap((l) => l.words.map((w) => w.t)), [0, 1, 2, 3]);
 });

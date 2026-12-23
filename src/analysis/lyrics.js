@@ -23,10 +23,48 @@ export function toLines(words, longest = 9) {
   return lines;
 }
 
+const PART = /^[\s[({]*(?:(?:pre|post)?-?\s?chorus|verse|bridge|refrain|hook|intro|outro|solo|instrumental|interlude|ad[\s-]?libs?|פזמון|בית|גשר|מעבר|פתיחה|סיום)[\s\d'׳א-ד]{0,4}[\])}\s]*:?\s*$/iu;
+const SHOUT = /^[\s[(]*(?=.*\p{Lu})[^\p{Ll}\p{Lo}]{2,24}:\s*$/u; // "BALLAD:"
+const AGAIN = /(?:[[(]\s*(?:[x×]\s*([2-9])|([2-9])\s*[x×])\s*[\])]|(?<!\S)[x×]([2-9]))[\s.,]*$/iu;
+
+/**
+ * Pasted lyrics the way they are sung. Names of parts are put in square brackets, so they are not taken for singing.
+ * "(x2)" writes out again what it stands for: its line, or the lines above it when it stands alone. In text copied from
+ * right to left pages, punctuation often lands at the wrong end of the line, so it is moved back.
+ */
+export function tidyLyrics(text) {
+  const out = [];
+  let top = 0, open = false; // where the current block starts
+  for (let line of text.split(/\r?\n/)) {
+    line = line.trim();
+    if (!line) { out.push(""); open = false; continue; }
+    if (/\[\d+:[\d.]+\]/.test(line)) { out.push(line); continue; }
+    if (PART.test(line) || SHOUT.test(line)) { out.push(`[${line.replace(/[[\](){}:]/g, "").trim()}]`); open = false; continue; }
+    const again = /^\[.*\p{L}{2}/u.test(line) ? null : AGAIN.exec(line), times = again ? +(again[1] || again[2] || again[3]) : 1;
+    if (again) line = line.slice(0, again.index).trim();
+    if (!line) {
+      const block = out.slice(top).filter(Boolean);
+      while (out.length && !out.at(-1)) out.pop();
+      for (let i = 1; i < times; i++) out.push(...block);
+      top = out.length;
+      open = false;
+      continue;
+    }
+    if (/[א-ת]/.test(line)) {
+      const [, stray, rest] = /^([.,;:!?]*[’‘'׳]?)\s*(.*)$/u.exec(line);
+      // The mark that shortens God's name belongs to the last word.
+      if (stray) line = rest + (/[’‘'׳]/.test(stray) && /(?:^|\s)[\u0591-\u05c7בלמכוש]*ה[\u0591-\u05c7]*$/u.test(rest) ? "'" : "") + stray.replace(/[’‘'׳]/g, "");
+    }
+    if (!open) { top = out.length; open = true; }
+    for (let i = 0; i < times; i++) out.push(line);
+  }
+  return out.join("\n");
+}
+
 /** Pasted text to lines. Understands [01:23.45] time stamps; skips headings such as [Chorus]. */
 export function parseLyrics(text) {
   const out = [];
-  for (const raw of text.split(/\r?\n/)) {
+  for (const raw of tidyLyrics(text).split(/\r?\n/)) {
     const stamps = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)], words = raw.replace(/\[[^\]]*\]|<[^>]*>/g, "").trim();
     if (!words) continue;
     if (stamps.length) for (const [, m, s] of stamps) out.push({ t: 60 * m + +s, text: words });
@@ -34,6 +72,14 @@ export function parseLyrics(text) {
   }
   const timed = out.length > 0 && out.every((l) => l.t !== null);
   return timed ? out.sort((a, b) => a.t - b.t) : out.map((l) => ({ t: null, text: l.text }));
+}
+
+/** What two spellings of a word have in common. Hebrew is written with or without vowel letters, and God's name in several ways. */
+function key(w) {
+  const t = token(w);
+  if (!/^[א-ת]+$/.test(t)) return t;
+  const name = /^([ובכלמש]?)(?:ה|השם|אדוני|אדני|יהוה)$/.exec(t);
+  return name ? `${name[1]}השם` : t.replace(/אלוק|אלק/, "אלה").replace(/[וי]/g, "") || t;
 }
 
 /** Longest common run of words in order, favouring unbroken stretches. */
@@ -62,7 +108,7 @@ function match(a, b) {
 export function align(known, heard, duration) {
   if (!known.length) return { lines: toLines(heard), timing: "words" };
   const lines = known.map((l) => ({ t: l.t, words: l.text.split(/\s+/).map((w) => ({ w })) })), flat = lines.flatMap((l) => l.words);
-  const pairs = match(flat.map((x) => token(x.w)), heard.map((x) => token(x.w)));
+  const pairs = match(flat.map((x) => key(x.w)), heard.map((x) => key(x.w)));
   const matched = pairs.length >= 0.25 * Math.min(flat.length, heard.length) && pairs.length >= 3;
   if (matched) for (const [i, j] of pairs) Object.assign(flat[i], { t: heard[j].t, e: heard[j].e });
   const stamped = known[0].t !== null;

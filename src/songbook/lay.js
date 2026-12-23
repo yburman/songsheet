@@ -1,11 +1,13 @@
 // Puts lyrics under chords when there is no recording to time them by. The sections are matched by name or order;
 // inside a section the chords are simply spread out evenly, so which word they land on is a guess.
+import { tidyLyrics } from "../analysis/lyrics.js";
+
 const SUNG = /^(verse|chorus|bridge|)$/, HEADING = /^\s*[[(]?\s*((?:pre|post)?-?\s?chorus|verse|bridge|refrain|hook|intro|outro|solo|instrumental|interlude)\b[^\])]{0,12}[\])]?\s*:?\s*$/i;
 const kind = (name) => name.toLowerCase().replace(/[\s\d]+$/, "").replace(/refrain|hook/, "chorus").replace(/^(pre|post)-?\s?chorus$/, "verse");
 
 /** Lyrics to verses: [{ kind, lines }]. Uses headings such as [Chorus] when there are any, blank lines otherwise. */
 export function stanzas(text) {
-  const out = [], lines = text.replace(/\[\d+:[\d.]+\]/g, "").split(/\r?\n/), headed = lines.some((l) => HEADING.test(l));
+  const out = [], lines = tidyLyrics(text.replace(/\[\d+:[\d.]+\]/g, "")).split(/\r?\n/), headed = lines.some((l) => HEADING.test(l));
   let open = null;
   for (const line of lines) {
     const h = HEADING.exec(line);

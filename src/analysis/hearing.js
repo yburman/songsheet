@@ -3,6 +3,7 @@ import { Problem, RATE, SPEECH_RATE, forSpeech, quietest } from "./audio.js";
 import { OUT, pieceAt } from "./chords.js";
 import { helper, pool, spare, stopped } from "./helper.js";
 import { musicFiles } from "./runtime.js";
+import { isHebrew, rightPassages } from "./passages.js";
 import { earsFor, mostLikely } from "./words.js";
 
 const HOP = 512, LEAD = 44; // frames of sound given before and after each piece, so no note is cut
@@ -54,7 +55,7 @@ export function startHearing({ language, signal }) {
 
   /* Words */
   const words = [], lines = [];
-  let ears = null, cut = 0, wordsFailed = false, fetched = 0, wordsDone = 0, slow = false, told = null;
+  let ears = null, cut = 0, wordsFailed = false, fetched = 0, wordsDone = 0, slow = false, told = null, model = null;
   const speechWorker = () => hire(() => new Worker(new URL("./lyrics.worker.js", import.meta.url), { type: "module" }));
   async function openEars() {
     language = language === "auto" ? await findLanguage() : language;
@@ -65,6 +66,7 @@ export function startHearing({ language, signal }) {
         fetched = 0;
         slow = !!(await h.ask("load", { kind }, { onProgress: (f) => { fetched = Math.min(f, 1); } })).slow;
         fetched = 1;
+        model = kind;
         return h;
       } catch (e) {
         h.stop();
@@ -96,7 +98,7 @@ export function startHearing({ language, signal }) {
     lines.push((async () => {
       const h = await ears;
       await lines[k - 1]?.catch(() => {});
-      words.push(...(await h.ask("listen", { audio: await forSpeech(sound), start, language }, { onProgress: (p) => { slow = p.slow; } })));
+      words.push(...(await h.ask("listen", { audio: await forSpeech(sound), start, language }, { onProgress: (p) => { slow = p.slow; model = p.kind; } })));
       wordsDone = to / RATE;
     })());
     lines[k].catch(() => {});
@@ -124,7 +126,7 @@ export function startHearing({ language, signal }) {
       const upTo = done[ready - 1];
       return { upTo: (upTo * HOP) / RATE, chords: await first.ask("sketch", { probs: probs.slice(0, upTo * OUT), frames: upTo }) };
     },
-    /** Works off what is left. Returns { duration, bpm, beats, chords, key, strum, heard, wordsFailed } and the count of the beats. */
+    /** Works off what is left. Returns { duration, bpm, beats, chords, key, strum, heard, wordsFailed, language, model?, passages? } and the count of the beats. */
     async finish(onStep = () => {}) {
       onStep("Listening for chords", 0.05);
       const files = await crew;
@@ -148,8 +150,13 @@ export function startHearing({ language, signal }) {
         const failed = results.find((r) => r.status === "rejected");
         if (failed) { if (signal?.aborted) throw stopped(); console.warn("lyrics model", failed.reason); wordsFailed = !words.length; }
       }
+      let said = words, passages;
+      if (language === "he" && isHebrew(words)) {
+        onStep("Looking for prayers and Bible verses in the words", 0.99);
+        try { ({ words: said, found: passages } = await rightPassages(words)); } catch (e) { console.warn("texts", e); }
+      }
       stop();
-      return { duration: length / RATE, ...heard, heard: words, wordsFailed, language };
+      return { duration: length / RATE, ...heard, heard: said, wordsFailed, language, ...(model && { model }), ...(passages !== undefined && { passages }) };
     },
   };
 }

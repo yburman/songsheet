@@ -15,12 +15,11 @@ export function earsFor(language, large = strong()) {
   return [...best, "whisper-small", "whisper-base"];
 }
 
-/** The language a title or a name is written in, when its letters give it away. */
-export function languageOf(text) {
-  if (/[\u0590-\u05ff]/.test(text)) return "he";
-  if (/[\u0370-\u03ff]/.test(text)) return "el";
-  if (/[\uac00-\ud7af]/.test(text)) return "ko";
-  if (/[\u0900-\u097f]/.test(text)) return "hi";
+const LETTERS = { he: /[\u05d0-\u05ea]/g, el: /[\u0370-\u03ff]/g, ko: /[\uac00-\ud7af]/g, hi: /[\u0900-\u097f]/g };
+/** The language a text is written in, when its letters give it away. `share` is how much of the text must be in those letters. */
+export function languageOf(text, share = 0) {
+  const all = text.match(/\p{L}/gu)?.length || 1;
+  for (const [l, own] of Object.entries(LETTERS)) { const n = text.match(own)?.length ?? 0; if (n && n / all >= share) return l; }
   return null; // Arabic and Cyrillic letters are shared by several languages
 }
 
@@ -49,4 +48,26 @@ export function unstick(words) {
     out.push(w);
   }
   return out;
+}
+
+const ROUNDS = 8; // a phrase sung more often than this in a row is worth hearing twice
+/** Where a speech model may have got stuck on a phrase of up to four words: { at, size, times }, or null. */
+export function loopIn(words) {
+  const said = words.map((w) => w.w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""));
+  for (let at = 0; at < said.length; at++) for (let size = 1; size <= 4; size++) {
+    let n = at;
+    while (n + size < said.length && said[n + size] === said[n]) n++;
+    const times = Math.floor((n - at) / size) + 1;
+    if (times > ROUNDS) return { at, size, times };
+  }
+  return null;
+}
+
+/** Cuts such a run short when it goes faster than people sing. A real "la la la" keeps all its words. */
+export function unloop(words) {
+  const loop = loopIn(words);
+  if (!loop) return words;
+  const { at, size, times } = loop, end = at + size * times, pace = (words[end - 1].t - words[at].t) / (end - at - 1);
+  const keep = pace < 0.25 || times > 4 * ROUNDS ? at + size * ROUNDS : end;
+  return [...words.slice(0, keep), ...unloop(words.slice(end))];
 }
