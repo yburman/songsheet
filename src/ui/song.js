@@ -3,6 +3,7 @@ import { bookChart, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords } fro
 import { canSeparate } from "../analysis/index.js";
 import { isHebrew, rightPassages } from "../analysis/passages.js";
 import * as library from "../data/library.js";
+import { canFlip, flip, LONGEST_PASTE, pastedChart, readPaste, siteName } from "../songbook/pasted.js";
 import { videoId } from "../sources.js";
 import { arrangeTab } from "../tab/arrange.js";
 import { BARS } from "../tab/write.js";
@@ -120,10 +121,18 @@ function relay() {
   note(timing === "none" ? (chart.wordsFailed ? "The lyrics model could not be loaded, so here are the chords in order. You can paste the lyrics instead."
       : "No words were heard in this song, so here are the chords in order. You can paste the lyrics.")
     : timing === "hand" ? (chart.lyrics.trim() ? "Which word each chord sits on is a guess. Verses and choruses are matched to the chart, and chords are spread out evenly." : "The database has no lyrics.")
+    : timing === "pasted" && canFlip(chart.book.text) ? "Sites write chords over Hebrew in different directions. If the order looks backwards, turn it around."
     : timing === "words" && WEAK[chart.model] && !chart.lyrics.trim() ? WEAK[chart.model]
     : timing === "rough" ? "These lyrics could not be matched to the singing, so chords may sit over the wrong words."
-      : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "", timing === "hand" && !chart.lyrics.trim() && button("inline", "Paste them", editBox));
+      : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "", timing === "pasted" && canFlip(chart.book.text) ? button("inline", "Turn the chords around", () => { rewrite(flip(chart.book.text)); relay(); saveSoon(); }) : timing === "hand" && !chart.lyrics.trim() && button("inline", "Paste them", editBox));
   render();
+}
+
+/** Lay out a copied sheet again after its text changed, keeping the reader's own settings. */
+function rewrite(text) {
+  const { book, offset, tab: own } = chart, next = pastedChart(text, { ...book, site: book.source });
+  if (next.view.capo !== pastedChart(book.text).view.capo) view.capo = next.view.capo;
+  chart = { ...next, offset, ...(own && { tab: own }) };
 }
 
 /** Says where the chords came from, and how far to trust them. */
@@ -131,7 +140,10 @@ function drawOrigin() {
   const { book } = chart, timed = isTimed(chart), kids = [], more = [];
   const was = $("origin").querySelector("details")?.open;
   if (!hasChords(chart)) return $("origin").replaceChildren();
-  if (!timed) {
+  if (!timed && book.text) {
+    kids.push(el("b", "", `Copied from ${book.source === "website" ? "a website" : siteName(book.source)}, not checked.`), " The page shows what you pasted. You can correct it under Edit song.");
+    if (book.link) kids.push(" ", Object.assign(el("a", "inline", "Open the original page"), { href: book.link, target: "_blank", rel: "noopener" }));
+  } else if (!timed) {
     kids.push(el("b", "", "From the chord database, not verified."), ` Written by people for “${book.title}” by ${book.artist}. ${book.checked ? "Its key matches the real recording, so it is probably the right song, but single chords can be wrong." : "Its key doesn't match the real recording, so it may be written for a capo, or belong to another song."}`);
     const n = book.others?.versions.length ?? 1;
     if (n > 1) {
@@ -378,15 +390,24 @@ function editBox() {
   const link = field("YouTube link", { value: song.youtube ? `https://youtu.be/${song.youtube}` : "", type: "text", inputMode: "url" });
   const words = field("Lyrics", { value: chart.lyrics, rows: 8, maxLength: LONGEST_LYRICS, placeholder: "Paste the lyrics, one line per line. Leave empty to use the words that were heard." }, "textarea");
   words.input.dir = "auto";
+  const { text: sheet } = chart.book ?? {};
+  if (sheet) {
+    Object.assign(words.input, { value: sheet, rows: 12, maxLength: LONGEST_PASTE, spellcheck: false, placeholder: "" });
+    words.node.firstChild.textContent = "Chords and lyrics";
+    words.node.append(el("small", "", "Each chord is in square brackets before its word."));
+  }
   const error = el("p", "error"), save = Object.assign(el("button", "primary", "Save"), { type: "submit" });
   const f = el("form", "stack", title.node, artist.node, link.node, ...(hasChords(chart) ? [words.node] : []), error, save);
   f.onsubmit = (e) => {
     e.preventDefault();
     const youtube = link.input.value.trim() ? videoId(link.input.value) : null;
     if (link.input.value.trim() && !youtube) { error.textContent = "That doesn't look like a YouTube link."; return; }
+    const copied = sheet && words.input.value !== sheet ? readPaste(words.input.value).text : sheet;
+    if (sheet && !copied) { error.textContent = "There are no chords in that text. Write them in square brackets, such as [G]."; return; }
     const moved = youtube !== song.youtube;
     Object.assign(song, { title: title.input.value.trim() || song.title, artist: artist.input.value.trim(), youtube });
-    chart.lyrics = words.input.value;
+    if (!sheet) chart.lyrics = words.input.value;
+    else if (copied !== sheet) rewrite(copied);
     if (moved) { chart.offset = 0; delete view.sound; usePlayer(best()); }
     head();
     relay();
@@ -525,7 +546,7 @@ function drawStrum() {
   const panel = $("view-strum"), st = chart.strum;
   preview.stop();
   if (!st) {
-    panel.replaceChildren(el("h2", "", isTimed(chart) ? "No clear pattern" : "No strumming yet"), el("p", "", !isTimed(chart) ? "The chord database doesn't include strumming. Add a recording and the app will work the pattern out by listening." : "The rhythm in this recording was too loose to read a repeating strum from. Try one slow downstroke per chord."));
+    panel.replaceChildren(el("h2", "", isTimed(chart) ? "No clear pattern" : "No strumming yet"), el("p", "", !isTimed(chart) ? "These chords came without strumming. Add a recording and the app will work the pattern out by listening." : "The rhythm in this recording was too loose to read a repeating strum from. Try one slow downstroke per chord."));
     slots = [];
     return;
   }

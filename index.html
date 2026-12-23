@@ -43,7 +43,7 @@
   <div class="desk">
   <div class="adding">
   <form id="add" class="stack" novalidate>
-    <div class="seek"><label class="entry"><span>Search YouTube or paste a link</span><input id="link" type="text" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Song and artist, or https://…"></label><button id="search" class="second" type="button">Search</button></div>
+    <div class="seek"><label class="entry"><span>Search YouTube or paste any song link</span><input id="link" type="text" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Song and artist, or https://…"></label><button id="search" class="second" type="button">Search</button></div>
     <p id="link-help" class="help" aria-live="polite"></p>
     <div id="videos" aria-live="polite" hidden></div>
     <div class="pair">
@@ -57,6 +57,12 @@
       <p id="listen-help" class="help"></p>
       <label class="check" id="fast-line"><input id="fast" type="checkbox"><span>Play it at double speed. Quicker, but more words come out wrong.</span></label>
     </div>
+    <details id="copied"><summary>Add chords from another website</summary><div class="stack">
+      <label class="entry"><span>Link to the chord page</span><input id="page-link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Ultimate Guitar, Tab4U or another site"></label>
+      <div id="page-steps" hidden><p id="page-help" class="help"></p><a id="page-open" class="second" target="_blank" rel="noopener"></a></div>
+      <button id="page-paste" class="second" type="button">Paste and add the song</button>
+      <label class="entry"><span><em>or</em> Paste the chords here</span><textarea id="page-text" rows="6" dir="auto" spellcheck="false" placeholder="Copy the whole page or just the song. The app finds the chords in it."></textarea></label>
+      <p id="page-found" class="help" role="status"></p></div></details>
     <label id="drop"><b>Add an audio file</b><span id="file-name">Lets AI hear the chords, words, timing and strumming. It stays on your device.</span><input id="file" type="file" accept="audio/*,video/mp4"></label>
     <label id="sung" class="entry" hidden><span>Sung in</span><select id="language">
         <option value="auto">Find out by listening</option><option value="en">English</option><option value="ar">Arabic</option><option value="nl">Dutch</option><option value="fr">French</option><option value="de">German</option><option value="el">Greek</option><option value="he">Hebrew</option><option value="hi">Hindi</option><option value="id">Indonesian</option><option value="it">Italian</option><option value="ko">Korean</option><option value="pl">Polish</option><option value="pt">Portuguese</option><option value="ru">Russian</option><option value="es">Spanish</option><option value="sv">Swedish</option><option value="tr">Turkish</option><option value="uk">Ukrainian</option><option value="">Nothing, it's instrumental</option>
@@ -92,13 +98,15 @@
 <main id="about" hidden>
   <nav><a href="#">Back</a></nav>
   <h1>How it works</h1>
-  <p>Chords come from one of two places, and every song page says which.</p>
+  <p>Chords come from one of three places, and every song page says which.</p>
   <h2>The chord database</h2>
   <p>A YouTube link or a title is looked up among about 49,000 songs. The charts are from <a href="https://arxiv.org/abs/2410.22046" target="_blank" rel="noopener">Chordonomicon</a>, a research collection of chords typed in by people.</p>
   <ul>
     <li><b>Nobody has verified them.</b> Some are attached to the wrong song. For about half, the key matches the one measured from the real recording, so the app marks them as likely. The rest are marked unconfirmed: they may be written for a capo, or belong to another song.</li>
     <li><b>It has no lyrics, timing or strumming.</b> When you paste lyrics, the app matches verses and choruses to the chart's sections and spreads the chords out evenly. The exact word is a guess.</li>
   </ul>
+  <h2>Other chord websites</h2>
+  <p>The app can't open a chord page by itself. Browsers don't let one website read another unless it agrees, and some forbid it: <a href="https://www.ultimate-guitar.com/about/tos.htm" target="_blank" rel="noopener">Ultimate Guitar's terms</a> rule out automatic copying. So the link opens the page, you copy it, and the app finds the title, chords, words, capo and any guitar tab in what you paste. This happens in your browser, and the song goes only to your own library. Nobody checks the chords, and rare chord kinds are shown as the nearest one the app can draw. Those sites' terms cover what you copy, so keep it to your own practice.</p>
   <h2>Your recording</h2>
   <p>Your own device does the listening. Nothing is sent to a server to be analyzed, which is why it is free, and why the first song takes longest: the models have to be downloaded once, 1 to 2 GB on a computer and about 120 MB on a phone. Hebrew and a few other languages add a download of their own. If the song is also in the database, the two are compared, and the page shows how well they agree.</p>
   <h2>What is AI</h2>

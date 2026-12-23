@@ -4,12 +4,14 @@
 // `tab` is a guitar tab kept beside the chords: { source: "pasted" | "ai", text }. A song can have a tab and no chords at all.
 // `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
 // `checked` tells whether the database chart's key matches the real recording's, the only sign that it belongs to the song.
+// `source` is there when the chords were copied from a website: its name, with `link` and `text`, the sheet as written (see songbook/pasted.js).
 // `agree` is the share of chords that match the recording, or null when there is no recording: then no time in the chart is real.
 import { align, parseLyrics } from "./analysis/lyrics.js";
 import { findKey } from "./analysis/chords.js";
 import { buildSheet } from "./analysis/sheet.js";
 import { compare, parseChart } from "./songbook/match.js";
 import { layByHand } from "./songbook/lay.js";
+import { layPasted } from "./songbook/pasted.js";
 
 export const LONGEST_LYRICS = 12000;
 // The same steps a sent song is stored in (see share.js), so it is laid out identically on every device.
@@ -48,20 +50,21 @@ export function bookChart(song, versions, pick = 0, lyrics = "") {
 }
 
 /**
- * Check a chart heard by AI against the database's charts for the song.
+ * Check a chart heard by AI against charts people wrote for the song: texts from the database, or lists of chords.
  * Where both have the same chord in the same place, the database's fuller name (Em7 for Em) is used. Timing stays as heard.
  */
 export function checkAgainst(chart, song, texts) {
-  const found = texts.map((t) => compare(parseChart(t).flatMap((p) => p.chords), chart.chords)).filter((c) => c.fits).sort((a, b) => b.score - a.score)[0];
+  const found = texts.map((t) => compare(typeof t === "string" ? parseChart(t).flatMap((p) => p.chords) : t, chart.chords)).filter((c) => c.fits).sort((a, b) => b.score - a.score)[0];
   if (!found) return { ...chart, book: { agree: 0, title: song.title, artist: song.artist, sections: [] } };
   const named = new Map(found.pairs().map(([written, heard]) => [heard, written])), up = (pc) => (pc + found.shift) % 12;
   const chords = chart.chords.map((c) => { const w = named.get(c); return w && w.q !== "5" ? { ...c, q: w.q, bass: up(w.bass) } : c; });
   return { ...chart, chords, book: { agree: Math.round(found.agree * 100) / 100, title: song.title, artist: song.artist, sections: [] } };
 }
 
-/** Rows to show, and how well the words are timed: "words", "lines", "rough" or "none"; "hand" when nothing is timed. */
+/** Rows to show, and how well the words are timed: "words", "lines", "rough" or "none"; "hand" or "pasted" when nothing is timed. */
 export function layOut(chart) {
   if (!hasChords(chart)) return { rows: [], timing: "empty" };
+  if (!isTimed(chart) && chart.book.text) return { rows: layPasted(chart), timing: "pasted" };
   if (!isTimed(chart)) return { rows: layByHand(chart), timing: "hand" };
   const { lines, timing } = align(parseLyrics(chart.lyrics), chart.heard, chart.duration);
   return { rows: buildSheet(lines, chart.chords, chart.beats, chart.duration), timing: lines.length ? timing : "none" };

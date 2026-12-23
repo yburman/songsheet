@@ -7,6 +7,7 @@ import { removed } from "./data/online.js";
 import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
 import { charts, search } from "./songbook/book.js";
+import { chordPage, LONGEST_PASTE, pastedChart, readPaste, siteName } from "./songbook/pasted.js";
 import { clean, hasTab, LONGEST_TAB } from "./tab/text.js";
 import { chordName, keyName } from "./theory.js";
 import { $, clock, closeBox, el, button, sureButton } from "./ui/dom.js";
@@ -35,7 +36,7 @@ async function drawLibrary() {
   $("none").hidden = !!songs.length;
   $("songs").replaceChildren(...songs.map((s) => {
     const open = button("open", "", () => (location.hash = s.id));
-    open.append(el("b", "", s.title), el("span", "", [s.artist, ...(hasChords(s.chart) ? [`Key of ${keyName(s.chart.key)}`, isTimed(s.chart) ? `${Math.round(s.chart.bpm)} bpm` : "from the chord database", s.chart.tab && "with guitar tab"] : ["Guitar tab"])].filter(Boolean).join(", ")));
+    open.append(el("b", "", s.title), el("span", "", [s.artist, ...(hasChords(s.chart) ? [`Key of ${keyName(s.chart.key)}`, isTimed(s.chart) ? `${Math.round(s.chart.bpm)} bpm` : s.chart.book.source ? `from ${siteName(s.chart.book.source)}` : "from the chord database", s.chart.tab && "with guitar tab"] : ["Guitar tab"])].filter(Boolean).join(", ")));
     const del = sureButton("del", "Remove", "Remove for good?", async () => {
       try { await forget(s.id); await drawLibrary(); } catch (e) { fail(e.message); }
     });
@@ -50,6 +51,7 @@ const form = $("add"), picked = { file: null, auto: { title: "", artist: "" }, f
 const FILE_HINT = $("file-name").textContent;
 $("lyrics").maxLength = LONGEST_LYRICS;
 $("tab-text").maxLength = LONGEST_TAB;
+$("page-text").maxLength = LONGEST_PASTE;
 
 /** Fill in names we worked out, without touching anything the person typed. */
 function suggest({ title, artist }) {
@@ -59,6 +61,43 @@ function suggest({ title, artist }) {
   }
   return look();
 }
+
+/* Chords copied from another website. The app never opens the page itself: see "Other chord websites" in index.html. */
+
+/** Show what to do with the link to a chord page, and take the names from it. */
+function readPage() {
+  const page = chordPage($("page-link").value);
+  $("page-steps").hidden = !page;
+  if (!page) return;
+  $("page-help").textContent = `${page.name} has to be copied by hand. Open the page, select everything, copy it, and come back here.`;
+  $("page-open").textContent = `Open the page on ${page.name}`;
+  $("page-open").href = page.link;
+  if (page.title) suggest(page);
+}
+$("page-link").oninput = readPage;
+/** Say what was found in the pasted text. */
+function readPageText() {
+  const text = $("page-text").value, { text: sheet, tab, title, artist } = readPaste(text);
+  if (title) suggest({ title, artist });
+  const n = sheet && pastedChart(sheet).chords.length, capo = /^\{capo: (\d+)\}/.exec(sheet)?.[1];
+  $("page-found").textContent = !text.trim() ? "" : n ? `Found ${n} chord${n > 1 ? "s" : ""}${capo ? `, capo on fret ${capo}` : ""}${tab ? ", and a guitar tab" : ""}.` : tab ? "Found a guitar tab, but no chords." : "No chords found in that text. Copy the part of the page with the chords over the words.";
+  return { sheet, tab };
+}
+$("page-text").oninput = readPageText;
+$("page-paste").hidden = !navigator.clipboard?.readText;
+$("page-paste").onclick = async () => {
+  fail("");
+  let text;
+  try { text = await navigator.clipboard.readText(); } catch {
+    $("page-found").textContent = "Your browser didn't let the app read what you copied. Paste it in the box instead.";
+    return $("page-text").focus();
+  }
+  $("page-text").value = text.slice(0, LONGEST_PASTE);
+  const { sheet, tab } = readPageText();
+  if (!sheet && !tab) return;
+  if (!$("song-title").value.trim()) { fail("Type the song's title, then press Get chords."); return $("song-title").focus(); }
+  form.requestSubmit();
+};
 
 /** Look the title and artist up in the chord database and offer what is there. */
 let looking = 0;
@@ -71,10 +110,10 @@ async function look() {
     try { found = await search(title, artist); } catch (e) { trouble = e.message; }
     if (mine !== looking) return;
   }
-  if (found[0]?.sure) found = found.filter((s) => s.sure);
+  if (found[0]?.sure || $("page-link").value) found = found.filter((s) => s.sure); // with a chord page at hand, near misses are only in the way
   picked.found = found;
   $("hits").hidden = !found.length;
-  $("match-help").textContent = trouble || (title.trim() && !found.length ? `Not in the chord database. ${canListen() && videoId($("link").value) ? "Press Listen to this video, or add an audio file." : "Add an audio file and AI will listen for the chords."}` : "");
+  $("match-help").textContent = trouble || (title.trim() && !found.length && !$("page-link").value ? `Not in the chord database. ${canListen() && videoId($("link").value) ? "Press Listen to this video, or add an audio file." : "Add an audio file and AI will listen for the chords."}` : "");
   const option = (value, name, about) => {
     const input = Object.assign(el("input"), { type: "radio", name: "match", value });
     return { input, node: el("label", "option", input, el("span", "", el("b", "", name), el("small", "", about))) };
@@ -126,6 +165,14 @@ $("link").oninput = async () => {
   clearSearch();
   const sent = $("link").value.split("#")[1] || "";
   if (isSent(sent)) { $("link").value = ""; location.hash = sent; return; } // a sent song, pasted instead of opened
+  const page = chordPage($("link").value);
+  if (page) { // a chord page has its own place, which leaves this one free for a video
+    $("link").value = "";
+    $("page-link").value = page.link;
+    $("copied").open = true;
+    readPage();
+    $("page-open").focus();
+  }
   const id = videoId($("link").value), current = () => videoId($("link").value) === id;
   $("link-help").textContent = "";
   offerListening(id);
@@ -162,7 +209,9 @@ function clearForm() {
   clearSearch();
   $("search").hidden = false;
   $("sung").hidden = true;
-  $("own-tab").open = false;
+  $("own-tab").open = $("copied").open = false;
+  $("page-steps").hidden = true;
+  $("page-found").textContent = "";
   look();
 }
 /** Bring a song back to the form with a recording, to be listened to. */
@@ -170,7 +219,13 @@ function addRecording(song, file) {
   clearForm();
   $("link").value = song.youtube ? `https://youtu.be/${song.youtube}` : "";
   $("search").hidden = !!song.youtube;
-  $("lyrics").value = song.chart.lyrics;
+  $("lyrics").value = song.chart.book?.text ? "" : song.chart.lyrics;
+  if (song.chart.book?.text) {
+    $("page-link").value = song.chart.book.link;
+    $("page-text").value = song.chart.book.text;
+    $("copied").open = true;
+    readPageText();
+  }
   if (song.chart.tab?.source === "pasted") $("tab-text").value = song.chart.tab.text;
   $("own-tab").open = !!($("lyrics").value || $("tab-text").value);
   $("song-title").value = song.title;
@@ -198,21 +253,27 @@ form.onsubmit = async (e) => {
   // "None of these" is preset when we're unsure of the database's chart; then comparing it with the recording is still worthwhile.
   const refused = picked.refused && !chosen();
   const match = chosen(), { file: added, found, replaces } = picked;
-  const lyrics = $("lyrics").value, title = $("song-title").value.trim() || "Untitled", artist = $("song-artist").value.trim();
-  const text = clean($("tab-text").value);
+  const copied = readPaste($("page-text").value), page = chordPage($("page-link").value);
+  if ($("page-text").value.trim() && !copied.text && !copied.tab) return fail("No chords found in the text you pasted from the website.");
+  const title = $("song-title").value.trim() || "Untitled", artist = $("song-artist").value.trim();
+  const pasted = copied.text ? pastedChart(copied.text, { link: page?.link, site: page?.site, title, artist }) : null;
+  const lyrics = $("lyrics").value.trim() ? $("lyrics").value : pasted?.lyrics ?? "";
+  const text = clean($("tab-text").value) || copied.tab;
   if (text && !hasTab(text)) return fail("No tab found in the text you pasted. A tab has six lines of dashes and fret numbers, one for each string.");
   const tab = text ? { source: "pasted", text } : replaces?.chart.tab?.source === "ai" ? replaces.chart.tab : null;
-  if (!added && !shared && !match && !tab) {
+  if (!added && !shared && !match && !tab && !pasted) {
+    if (page) { $("copied").open = true; return fail("Copy the chords from that page, then paste them here."); }
     if (isWords(link) && !$("song-title").value.trim()) return searchNow();
     return fail(found.length ? "Choose one of the songs found in the chord database, or add an audio file."
       : $("song-title").value.trim() ? "This song isn't in the chord database, so add an audio file for AI to listen to, or listen to its video in Chrome or Edge on a computer."
         : "Search for a song, paste a YouTube link, or add an audio file.");
   }
-  const about = { id: replaces?.id ?? crypto.randomUUID(), title, artist, youtube };
+  // Chords someone copied are never replaced by what AI hears: with a recording they become a song of their own.
+  const about = { id: (pasted ? null : replaces?.id) ?? crypto.randomUUID(), title, artist, youtube };
   if (!added && !shared) {
     fail("");
     try {
-      const song = await library.save({ ...about, chart: match ? { ...bookChart(match, await charts(match), 0, lyrics), ...(tab && { tab }) } : tabChart(tab) });
+      const song = await library.save({ ...about, chart: pasted ? { ...pasted, ...(tab && { tab }) } : match ? { ...bookChart(match, await charts(match), 0, lyrics), ...(tab && { tab }) } : tabChart(tab) });
       clearForm();
       location.hash = song.id;
     } catch (err) { fail(err.message); }
@@ -237,7 +298,8 @@ form.onsubmit = async (e) => {
     if (mine.signal.aborted) return;
     let chart = makeChart(heard, lyrics);
     const same = match ?? (refused ? null : found.find((s) => s.sure));
-    if (same) {
+    if (pasted) chart = checkAgainst(chart, { title, artist }, [pasted.chords]);
+    else if (same) {
       try { chart = checkAgainst(chart, same, (await charts(same)).map((c) => c.text)); } catch (err) { console.warn("chord database", err); }
     }
     if (video) { chart.offset = video.offset; if (video.part) chart.part = true; }

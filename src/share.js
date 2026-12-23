@@ -2,6 +2,7 @@
 // Everything after the # in an address stays in the browser: the site's host never receives it.
 // Recordings are far too big for this, so only the chart travels.
 
+import { LONGEST_SHEET, readSheet } from "./songbook/pasted.js";
 import { LONGEST_TAB } from "./tab/text.js";
 
 const VERSION = 1, LARGEST = 300_000;
@@ -86,7 +87,8 @@ export function toBytes(song) {
     w.int(c.book.sections.length);
     for (const s of c.book.sections) { w.text(s.name); w.int(s.count); }
   }
-  if (c.tab) { w.int(c.tab.source === "ai" ? 1 : 0); w.text(c.tab.text); }
+  if (c.tab) { w.int(c.tab.source === "ai" ? 1 : 0); w.text(c.tab.text); } else if (c.book?.text) w.int(2);
+  if (c.book?.text) { w.text(c.book.source); w.text(c.book.link || ""); w.text(c.book.text); }
   return Uint8Array.from(w.bytes);
 }
 
@@ -137,7 +139,13 @@ export function fromBytes(bytes) {
     const n = r.int(103);
     if (n < 103) book = { ...(n % 102 ? { agree: (n - 1) / 100 } : { agree: null, checked: n === 102 }), title: r.text(200), artist: r.text(200), sections: r.list(200, () => ({ name: r.text(40), count: r.int(5000) })) };
   }
-  if (r.at < bytes.length) tab = { source: r.int(1) ? "ai" : "pasted", text: r.text(LONGEST_TAB) };
+  if (r.at < bytes.length) { const n = r.int(2); if (n < 2) tab = { source: n ? "ai" : "pasted", text: r.text(LONGEST_TAB) }; }
+  if (r.at < bytes.length) { // copied from a website
+    const source = r.text(100) || "website", link = r.text(1000), text = r.text(LONGEST_SHEET);
+    const count = readSheet(text).lines.reduce((n, l) => n + (l.words ? l.tail.length + l.words.reduce((m, x) => m + x.c.length, 0) : 0), 0);
+    if (book?.agree !== null || count !== chords.length) throw broken();
+    Object.assign(book, { source, link: /^https:\/\/[^\s]+$/.test(link) ? link : "", text });
+  }
   if (!chords.length && !tab) throw broken();
   return {
     id, title, artist, youtube: /^[\w-]{11}$/.test(youtube) ? youtube : null,

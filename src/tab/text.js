@@ -4,7 +4,7 @@ const STRING = /^\s*(?:[A-Ga-g][#b]?\s*)?[|:]?(?=[-\d|:\s.()\[\]<>hpbrsxXtvmPM/\
 const HEADING = /^\s*\[([^\]\d|][^\]|]{0,40})\]\s*$|^\s*((?:intro|verse|(?:pre-?)?chorus|bridge|solo|outro|interlude|riff|hook)\s*\d*)\s*:?\s*$/i;
 const CHORD = /^\(?[A-G][#b]?(?:maj|min|m|M|dim|aug|sus|add|no|\+|°|ø|[\d#b()])*(?:\/[A-G][#b]?)?\)?\*?$/;
 
-const isString = (line) => STRING.test(line) && line.trim().length > 5;
+export const isString = (line) => STRING.test(line) && line.trim().length > 5;
 export const isChords = (line) => {
   const words = line.trim().split(/\s+/).filter((w) => !/^(\||-|x\d+|\(x\d+\)|N\.?C\.?)$/i.test(w));
   return words.length > 0 && words.every((w) => CHORD.test(w));
