@@ -66,7 +66,7 @@ export function pluckHarp(midi) {
   single.get(midi)?.gain.setTargetAtTime(0, now, 0.03);
   const src = ctx.createBufferSource(), gain = ctx.createGain();
   src.buffer = harpNote(midi);
-  gain.gain.value = 0.022;
+  gain.gain.value = 0.007;
   src.connect(gain).connect(ctx.destination);
   src.start(now);
   single.set(midi, gain);
