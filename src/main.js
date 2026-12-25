@@ -314,7 +314,7 @@ form.onsubmit = async (e) => {
     let video = null;
     if (shared) {
       $("watch").hidden = false;
-      video = await listen(await shared, youtube, $("watch-screen"), { speed: $("fast").checked ? 2 : 1, language, chordsOnly: !language && !lyrics.trim(), signal: mine.signal, onHeard, ready: (finish) => { $("enough").onclick = finish; } });
+      video = await listen(await shared, youtube, $("watch-screen"), { speed: $("fast").checked ? 2 : 1, language, chordsOnly: !language && !lyrics.trim(), signal: mine.signal, onHeard, onAgain, ready: (finish) => { $("enough").onclick = finish; } });
       $("watch").hidden = $("ready").hidden = true;
       document.title = "Working out the song…";
     }
@@ -361,6 +361,13 @@ function onHeard({ seconds, length, chords, enough, waiting }) {
   document.title = waiting ? "Waiting for the video" : `Listening ${clock(seconds)}`; // seen from other tabs
   $("so-far").textContent = chords.map((c) => chordName(c)).join("  ");
   $("ready").hidden = !enough;
+}
+/** The song has ended, and its doubtful lines are played once more. */
+function onAgain({ nth, count }) {
+  $("bar").value = count ? (nth - 0.5) / count : 1;
+  $("step").textContent = count ? `Hearing ${count === 1 ? "one unclear part" : `unclear part ${nth} of ${count}`} again at normal speed` : "Checking for words it wasn't sure of";
+  document.title = "Checking the words…";
+  $("ready").hidden = true;
 }
 $("cancel").onclick = () => work?.abort();
 addEventListener("beforeunload", (e) => { if (work) e.preventDefault(); });

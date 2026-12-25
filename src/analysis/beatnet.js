@@ -14,15 +14,26 @@ function picture(y, filters) {
   return { data, frames };
 }
 
-/** `run(data)` answers one piece of 1500 frames with { beat, downbeat }. Returns the same for the whole song. */
-export async function hearBeats(y, filters, run) {
-  const { data, frames } = picture(y, filters), beat = new Float32Array(frames).fill(-9), downbeat = new Float32Array(frames).fill(-9);
-  for (let at = -EDGE; at < frames - EDGE; at += PIECE - 2 * EDGE) {
-    const x = new Float32Array(PIECE * MELS), from = Math.max(at, 0);
-    x.set(data.subarray(from * MELS, Math.min(at + PIECE, frames) * MELS), (from - at) * MELS);
-    const out = await run(x), a = at + EDGE, b = Math.min(at + PIECE - EDGE, frames);
-    beat.set(out.beat.subarray(EDGE, EDGE + b - a), a);
-    downbeat.set(out.downbeat.subarray(EDGE, EDGE + b - a), a);
-  }
+const reach = PIECE - 2 * EDGE, WIDE = SIZE / 2;
+/** The sound that the network hears at once: samples `from` to `to`, starting `lead` frames into the piece. Null past the end of the song. */
+export function beatPiece(k, length) {
+  const at = k * reach - EDGE, first = Math.max(at, 0);
+  if (at >= 1 + Math.floor(length / HOP) - EDGE) return null;
+  // Whole frames of extra sound on both sides, so the edges look as they would in the whole song.
+  return { from: Math.max(0, first * HOP - 2 * HOP), to: Math.min(length, (at + PIECE) * HOP + WIDE), lead: first ? 2 : 0 };
+}
+/** `run(data)` answers one piece of 1500 frames with { beat, downbeat }, for the sound that beatPiece names. */
+export async function hearBeats(y, lead, first, filters, run) {
+  const { data, frames } = picture(y, filters), x = new Float32Array(PIECE * MELS), pad = first ? EDGE : 0;
+  x.set(data.subarray(lead * MELS, Math.min(frames, lead + PIECE - pad) * MELS), pad * MELS);
+  return run(x);
+}
+/** The answers for all pieces put together, 50 a second. */
+export function joinBeats(pieces, length) {
+  const frames = 1 + Math.floor(length / HOP), beat = new Float32Array(frames).fill(-9), downbeat = new Float32Array(frames).fill(-9);
+  pieces.forEach((p, k) => {
+    const n = Math.min(reach, frames - k * reach);
+    if (n > 0) { beat.set(p.beat.subarray(EDGE, EDGE + n), k * reach); downbeat.set(p.downbeat.subarray(EDGE, EDGE + n), k * reach); }
+  });
   return { beat, downbeat };
 }

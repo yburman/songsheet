@@ -55,7 +55,7 @@
     <div id="listen" hidden>
       <button id="listen-now" class="second" type="button">Listen to this video</button>
       <p id="listen-help" class="help"></p>
-      <label class="check" id="fast-line"><input id="fast" type="checkbox"><span>Play it at double speed. Quicker, but more words come out wrong.</span></label>
+      <label class="check" id="fast-line"><input id="fast" type="checkbox" checked><span>Fast: play it at double speed, then the unclear parts again. Turn off for the fewest mistakes.</span></label>
     </div>
     <details id="copied"><summary>Add chords from another website</summary><div class="stack">
       <label class="entry"><span>Link to the chord page</span><input id="page-link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Ultimate Guitar, Tab4U or another site"></label>
@@ -114,7 +114,8 @@
   <ul>
     <li><b>Chords.</b> A neural network trained on labelled songs picks the chord at each moment. It is good with clear guitar, piano and band recordings, and weaker with dense mixes and unusual chords.</li>
     <li><b>Beats and bars.</b> A neural network marks where the beats and the first beat of each bar fall.</li>
-    <li><b>Words.</b> The app works out which language is sung, then uses the speech recognition model that knows it best. On clear singing the best one gets nearly every word. Loud guitars, echo and mumbling still cause mistakes, and so does listening at double speed: on five test songs, wrong words went from 15 to 25 in 100. Hebrew has a model of its own, trained on Hebrew speech. Because it knows everyday Hebrew best, what it hears is also compared with the Bible and the prayer book, and a passage that matches is written from the text. That part is not AI, and songs with words of their own are left as heard. The strongest models need a computer, and work fastest in Chrome or Edge, which let them use the graphics chip. Phones use a small model that makes many mistakes, most of all outside English, so add songs on a computer when you can. Pasting the lyrics still gives the best page.</li>
+    <li><b>Words.</b> The app works out which language is sung, then uses the speech recognition model that knows it best. On clear singing the best one gets nearly every word. Loud guitars, echo and mumbling still cause mistakes. Hebrew has a model of its own, trained on Hebrew speech. Because it knows everyday Hebrew best, what it hears is also compared with the Bible and the prayer book, and a passage that matches is written from the text. That part is not AI, and songs with words of their own are left as heard. The strongest models need a computer, and work fastest in Chrome or Edge, which let them use the graphics chip. Phones use a small model that makes many mistakes, most of all outside English, so add songs on a computer when you can. Pasting the lyrics still gives the best page.</li>
+    <li><b>Listening fast.</b> Played at double speed, a video loses part of its sound. So the app hears each piece in three ways and keeps the words most of them agree on. That comparing is not AI. Where they disagree, it plays those few seconds again at normal speed: the clearer the singing, the less it repeats, and it never takes much longer than playing the song normally. In a test on 13 songs with the smaller lyrics model, wrong words were 24 in 100 this way, against 20 at normal speed. Chords suffer a little too: on eight songs, 85% of the playing time had the same chord as at normal speed. Turn “Fast” off when a song matters most. YouTube's player offers nothing above double speed, and in a test at triple speed far more words came out wrong.</li>
     <li><b>The guitar.</b> On a computer, another network pulls the recording apart into instruments, so the guitar can be written down as a tab.</li>
   </ul>
   <h2>Learning from your own songs</h2>
@@ -124,7 +125,7 @@
   <p>A tab shows which string and fret to play, note by note. It is kept apart from the chords: a song can have either, or both side by side.</p>
   <ul>
     <li><b>Arranged tabs</b> are there at once. The app builds them from the chords and the rhythm it heard. They fit the song, but they are not what the musicians play. Songs without a guitar, such as piano ballads, keep this one.</li>
-    <li><b>Heard tabs</b> replace them a little later when there is a guitar in the recording. AI pulls the guitar out of the band and writes down its notes. In a test with four guitar clips mixed into other songs, it got about 87% of the notes right at normal speed and 67% at double speed. Real songs with several guitars will be harder, so expect to fix notes by ear.</li>
+    <li><b>Heard tabs</b> replace them a little later when there is a guitar in the recording. AI pulls the guitar out of the band and writes down its notes. In a test with ten solo guitar clips, it got about 89% of the notes right at normal speed and 81% at double speed. Real songs with several guitars will be harder, so expect to fix notes by ear.</li>
     <li><b>Your own tabs</b> are shown as written. The app doesn't check them.</li>
   </ul>
   <h2>What is ordinary signal processing</h2>

@@ -7,12 +7,14 @@ import { hearBeats } from "./beatnet.js";
 import { countBeats } from "./beats.js";
 import { strumming } from "./strumming.js";
 
-let chords = null, beats = null;
+let chords = null, beats = null, bands = null;
 
 const jobs = {
-  async load({ engine, model }) {
+  async load({ engine, model, beats: beatModel, filters }) {
     setUp(ort.env.wasm, engine);
     chords = await ort.InferenceSession.create(model);
+    beats = await ort.InferenceSession.create(beatModel);
+    bands = filters;
     return [true];
   },
   tune: ({ y, sr }) => [estimateTuning(y, sr)],
@@ -24,12 +26,14 @@ const jobs = {
   },
   /** The chords so far, without timing. */
   sketch: ({ probs, frames }) => [decode(probs, frames)],
-  async finish({ y, sr, probs, frames, beatModel, filters }) {
-    beats ??= await ort.InferenceSession.create(beatModel);
-    const heard = await hearBeats(y, filters, async (x) => {
+  /** The beat network's opinion of one piece of the song (see beatPiece). */
+  async beats({ y, lead }) {
+    return [await hearBeats(y, lead, !lead, bands, async (x) => {
       const out = await beats.run({ x: new ort.Tensor("float32", x, [1, 1500, 128]) });
       return { beat: out.beat.data, downbeat: out.downbeat.data };
-    });
+    })];
+  },
+  finish({ y, sr, probs, frames, beats: heard }) {
     const duration = y.length / sr, count = countBeats(heard, duration), found = snap(decode(probs, frames), count.beats, duration);
     return [{ ...count, chords: found, key: findKey(found), strum: found.length ? strumming(y, sr, count) : null }];
   },

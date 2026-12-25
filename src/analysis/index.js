@@ -4,6 +4,7 @@ import { Problem, RATE, decode, decodeStereo } from "./audio.js";
 import { startHearing } from "./hearing.js";
 import { cut, helper, strong } from "./helper.js";
 import { stretcher } from "./stretch.js";
+import { vocoder } from "./vocoder.js";
 
 export { Problem } from "./audio.js";
 export { startHearing } from "./hearing.js";
@@ -54,7 +55,7 @@ export async function hearGuitar(sound, { count, onStep = () => {}, signal }) {
   const half = new Float32Array(parts.guitar.length >> 1);
   for (let i = 0; i < half.length; i++) half[i] = (parts.guitar[2 * i] + parts.guitar[2 * i + 1]) / 2;
   const y = stretcher(speed, RATE).push(half);
-  const notes = await hearNotes(y, { onStep: (s, f) => onStep(s, 0.8 + 0.2 * f), signal });
+  const notes = await hearNotes(vocoder(speed).push(half), { onStep: (s, f) => onStep(s, 0.8 + 0.2 * f), signal });
   const m = helper(new Worker(new URL("./music.worker.js", import.meta.url), { type: "module" }));
   try { return { notes, strum: await m.ask("strum", { y, sr: RATE, count }) }; } finally { m.stop(); }
 }

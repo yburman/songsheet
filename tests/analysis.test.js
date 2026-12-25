@@ -4,7 +4,10 @@ import { decode, findKey, pieceAt, snap } from "../src/analysis/chords.js";
 import { align, parseLyrics, toLines } from "../src/analysis/lyrics.js";
 import { buildSheet } from "../src/analysis/sheet.js";
 import { heardEnough } from "../src/analysis/enough.js";
+import { patch, slip, vote, worthAnother } from "../src/analysis/agree.js";
+import { beatPiece, joinBeats } from "../src/analysis/beatnet.js";
 import { stretcher } from "../src/analysis/stretch.js";
+import { vocoder } from "../src/analysis/vocoder.js";
 import { arrangeTab } from "../src/tab/arrange.js";
 import { countBeats } from "../src/analysis/beats.js";
 import { strumming } from "../src/analysis/strumming.js";
@@ -64,6 +67,50 @@ test("slowing sound down keeps its pitch and doubles its length", () => {
   assert.ok(Math.abs(out.length - sr * 4) < sr * 0.15);
   let ups = 0; for (let i = sr; i < 3 * sr; i++) if (out[i - 1] < 0 && out[i] >= 0) ups++;
   assert.ok(Math.abs(ups / 2 - 220) < 2, `pitch ${ups / 2}`);
+});
+test("slowing a chord down for the chord model keeps every note", () => {
+  const sr = 22050, notes = [110, 220, 277.2], x = Float32Array.from({ length: sr * 2 }, (_, i) => notes.reduce((v, f) => v + Math.sin((2 * Math.PI * f * i) / sr), 0) / 3), v = vocoder(2), out = [];
+  for (let i = 0; i < x.length; i += 1000) out.push(...v.push(x.subarray(i, i + 1000)));
+  assert.ok(Math.abs(out.length - sr * 4) < sr * 0.25);
+  const strength = (f) => { let a = 0, b = 0; for (let i = sr; i < 2 * sr; i++) { a += out[i] * Math.cos((2 * Math.PI * f * i) / sr); b += out[i] * Math.sin((2 * Math.PI * f * i) / sr); } return (2 * Math.hypot(a, b)) / sr; };
+  for (const f of notes) assert.ok(strength(f) > 0.25, `${f} Hz: ${strength(f)}`);
+  assert.ok(strength(247) < 0.02);
+  assert.equal(vocoder(1).push(x), x);
+});
+test("hearings of the same line settle on the words most of them have", () => {
+  const { words, doubts } = vote([said("who will save you from this bark", 10), said("Who will save me from this dark", 10.1), said("who will save you from the dark", 9.9)]);
+  assert.equal(words.map((w) => w.w).join(" "), "who will save you from this dark");
+  assert.deepEqual(doubts.map((d) => Math.round(d.t)), [12, 13, 13]);
+  assert.equal(vote([said("a b c", 0), said("a x c", 0)]).words.map((w) => w.w).join(" "), "a b c"); // no majority
+  assert.equal(vote([said("one two three", 0), said("one two and three", 0), said("one two and three", 0)]).words.length, 4);
+  assert.deepEqual(vote([[]]), { words: [], doubts: [] });
+});
+test("only the doubtful stretches are heard again, within the limit", () => {
+  const at = (t, n) => Array.from({ length: n }, (_, i) => ({ t: t + i / 4, much: 0.6 })), doubts = [...at(41, 10), ...at(150, 8), ...at(90, 3)];
+  const got = worthAnother(doubts, 200, 0.15);
+  assert.equal(got.length, 2);
+  assert.ok(got.every((s) => s.to - s.from === 10));
+  assert.ok(got[0].from <= 41 && got[0].to > 43 && got[1].from <= 150 && got[1].to > 151);
+  assert.equal(worthAnother(doubts, 200, 0.05).length, 1);
+  assert.equal(worthAnother([], 200, 0.15).length, 0);
+  assert.equal(patch(said("a b c d", 0, 1), { from: 1, to: 3 }, said("x B C y", 0, 1)).map((w) => w.w).join(" "), "a B C d");
+});
+test("sound heard again finds its place in the song", () => {
+  const sr = 22050, song = new Float32Array(sr * 20);
+  let seed = 1;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0, loud = 0; i < song.length; i++) { if (i % 2000 === 0) loud = rand(); song[i] = loud * (rand() - 0.5); }
+  assert.ok(Math.abs(slip(song, song.slice(8 * sr, 14 * sr), 8.6, sr) + 0.6) < 0.03);
+  assert.ok(Math.abs(slip(song, song.slice(8 * sr, 14 * sr), 7.2, sr) - 0.8) < 0.03);
+});
+test("beat pieces cover the song once", () => {
+  for (const seconds of [6, 30, 31, 95.3]) {
+    const length = Math.round(seconds * 22050), pieces = [];
+    for (let k = 0, p; (p = beatPiece(k, length)); k++) { assert.ok(p.from < p.to && p.to <= length); pieces.push({ beat: new Float32Array(1500).fill(k + 1), downbeat: new Float32Array(1500) }); }
+    const { beat } = joinBeats(pieces, length);
+    assert.equal(beat.length, 1 + Math.floor(length / 441));
+    assert.ok(beat.every((v) => v > 0));
+  }
 });
 test("a tab arranged from the chords", () => {
   const chart = { beats: Array.from({ length: 17 }, (_, i) => i), meter: 4, phase: 0, strum: null, key: { tonic: 0, minor: false }, chords: [{ start: 0, end: 8, root: 0, q: "", bass: 0 }, { start: 8, end: 16, root: 9, q: "m", bass: 9 }] };
