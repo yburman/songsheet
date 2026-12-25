@@ -12,7 +12,7 @@ import { charts, search } from "./songbook/book.js";
 import { chordPage, LONGEST_PASTE, pastedChart, readPaste, siteName } from "./songbook/pasted.js";
 import { clean, hasTab, LONGEST_TAB } from "./tab/text.js";
 import { chordName, keyName } from "./theory.js";
-import { $, clock, closeBox, el, button, sureButton } from "./ui/dom.js";
+import { $, clock, closeBox, el, button, field, openBox, sureButton } from "./ui/dom.js";
 import { canListen, listen, shareTab } from "./ui/listen.js";
 import { accept, startOnline } from "./ui/online.js";
 import { dropGuitar, findGuitar } from "./ui/guitar.js";
@@ -43,8 +43,26 @@ async function drawLibrary() {
       try { await forget(s.id); await drawLibrary(); } catch (e) { fail(e.message); }
     });
     del.setAttribute("aria-label", `Remove ${s.title}`);
-    return el("li", "", open, del);
+    const rename = button("name", "Rename", () => nameBox(s));
+    rename.setAttribute("aria-label", `Rename ${s.title}`);
+    return el("li", "", open, rename, del);
   }));
+}
+
+/** Change what a saved song is called. */
+function nameBox({ id, title: was, artist: by }) {
+  const title = field("Title", { value: was, maxLength: 200, required: true, dir: "auto" }), artist = field("Artist", { value: by, maxLength: 200, dir: "auto" });
+  const error = el("p", "error"), f = el("form", "stack", title.node, artist.node, error, Object.assign(el("button", "primary", "Save"), { type: "submit" }));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const song = await library.get(id); // as it is now: it may have learned something, or been removed on another device
+      if (song) await library.save({ ...song, title: title.input.value.trim() || was, artist: artist.input.value.trim() });
+      closeBox();
+      await drawLibrary();
+    } catch (x) { error.textContent = x.message; }
+  };
+  openBox(el("h2", "", "Rename song"), f, button("done", "Cancel", closeBox));
 }
 
 /* ---------- Adding a song ---------- */

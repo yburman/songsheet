@@ -88,7 +88,7 @@ a.second { display: grid; place-items: center; text-decoration: none; } #page-st
 #songs b, #songs span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #songs b { font-weight: 600; }
 #songs span { color: var(--soft); font-size: .9rem; }
-#songs .del { color: var(--soft); padding: .7rem; font-size: .9rem; }
+#songs .name, #songs .del { color: var(--soft); padding: .7rem; font-size: .9rem; } #songs .name:hover { color: var(--text); }
 #songs .del:hover { color: var(--bad); }
 
 /* Song */
