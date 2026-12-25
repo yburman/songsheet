@@ -445,3 +445,4 @@ startLearning();
 const drawIfHome = async () => { if (!$("home").hidden) await drawLibrary(); };
 startOnline(library.changes, drawIfHome);
 startShared(drawIfHome);
+if (import.meta.env.PROD) addEventListener("load", () => navigator.serviceWorker?.register("./sw.js").catch((e) => console.warn("offline copy", e)));

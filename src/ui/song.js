@@ -104,6 +104,7 @@ async function saveNow() {
   } catch (e) { note(e.message); }
 }
 addEventListener("pagehide", saveNow);
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveNow(); }); // phones may close a page in the background without another word
 
 /* ---------- Drawing ---------- */
 

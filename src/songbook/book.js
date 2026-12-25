@@ -11,11 +11,19 @@ async function open(name) {
 }
 let loading = null;
 function index() {
-  loading ??= open("index").then((text) => text.split("\n").map((line, at) => {
-    const [title, artist, checked] = line.split("\t");
-    return { at, title, artist, checked: checked === "1", name: plain(title) };
-  })).catch((e) => { loading = null; throw e; });
+  loading ??= open("index").then((text) => read(text.split("\n"))).catch((e) => { loading = null; throw e; });
   return loading;
+}
+/** Reads the list in short turns, so typing and scrolling go on meanwhile. All at once it stops a phone for about half a second. */
+export async function read(lines, turn = 8) {
+  const songs = [];
+  let began = performance.now();
+  for (const [at, line] of lines.entries()) {
+    const [title, artist, checked] = line.split("\t");
+    songs.push({ at, title, artist, checked: checked === "1", name: plain(title) });
+    if (at % 50 === 49 && performance.now() - began > turn) { await new Promise((go) => setTimeout(go)); began = performance.now(); }
+  }
+  return songs;
 }
 
 /** Songs like this one, best first, from a list in order of popularity. `sure` means the title and the artist both match. */

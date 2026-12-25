@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { bookChart, checkAgainst, isTimed, layOut } from "../src/chart.js";
 import { fromBytes, QUALITIES, toBytes } from "../src/share.js";
-import { PER_FILE, rank } from "../src/songbook/book.js";
+import { PER_FILE, rank, read as readIndex } from "../src/songbook/book.js";
 import { stanzas } from "../src/songbook/lay.js";
 import { compare, parseChart, parseChord, plain, sameArtist } from "../src/songbook/match.js";
 import { INTERVALS } from "../src/theory.js";
@@ -73,4 +73,14 @@ test("the packed database", () => {
   const line = read(Math.floor(hit.at / PER_FILE))[hit.at % PER_FILE];
   assert.match(line, /^[+-].*Emin7 G Dsus4 A7sus4/);
   for (const n of [0, 100, 240]) for (const l of read(n)) for (const c of l.split("\t")) assert.ok(/^[+-]/.test(c) && parseChart(c.slice(1)).length, l.slice(0, 80));
+});
+
+test("the list is read in turns, and comes out whole", async () => {
+  const lines = read("index").slice(0, 3000);
+  let turns = 0;
+  const timer = setInterval(() => turns++, 0), songs = await readIndex(lines, 0);
+  clearInterval(timer);
+  assert.ok(turns > 5, `${turns} turns`);
+  assert.equal(songs.length, 3000);
+  assert.ok(songs.every((s, i) => s.at === i && s.title === lines[i].split("\t")[0]));
 });

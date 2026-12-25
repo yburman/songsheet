@@ -54,6 +54,7 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 | Searching YouTube | `src/data/youtube.js`, `src/ui/youtube.js` | |
 | Songs on the device | `src/data/library.js` | |
 | Pages | `index.html`, `src/main.js`, `src/ui` | |
+| Opening without a connection, and staying whole through an update | `src/sw.js`, filled in by `vite.config.js` | |
 
 To swap a model or move a step to a server, change its function in `src/analysis/index.js`.
 

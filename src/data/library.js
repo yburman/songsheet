@@ -5,13 +5,24 @@ function open() {
   opening ??= new Promise((resolve, reject) => {
     const r = indexedDB.open("songsheet", 1);
     r.onupgradeneeded = () => { r.result.createObjectStore("songs", { keyPath: "id" }); r.result.createObjectStore("audio"); };
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(new Error("This browser is blocking storage, so songs can't be saved. Private windows often do this."));
+    r.onsuccess = () => {
+      const db = r.result, forget = () => { opening = null; };
+      db.onclose = forget; // the browser dropped it, as iPhones do to pages left in the background
+      db.onversionchange = () => { db.close(); forget(); };
+      resolve(db);
+    };
+    r.onerror = () => { opening = null; reject(new Error("This browser is blocking storage, so songs can't be saved. Private windows often do this.")); };
   });
   return opening;
 }
 async function run(store, mode, use) {
-  const tx = (await open()).transaction(store, mode), request = use(tx.objectStore(store));
+  let tx;
+  try { tx = (await open()).transaction(store, mode); } catch (e) {
+    if (e.name !== "InvalidStateError") throw e;
+    opening = null; // it was closed without a word, so open it again
+    tx = (await open()).transaction(store, mode);
+  }
+  const request = use(tx.objectStore(store));
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve(request?.result);
     tx.onerror = tx.onabort = () => reject(new Error(tx.error?.name === "QuotaExceededError" ? "This device is out of space for songs." : "The song could not be saved on this device."));
