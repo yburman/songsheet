@@ -168,8 +168,8 @@ async function through(bytes, stream, most = Infinity) {
   } catch { throw broken(); }
   return new Uint8Array(await new Blob(out).arrayBuffer());
 }
-const squeeze = (b) => through(b, new CompressionStream("deflate-raw"));
-const expand = (b) => through(b, new DecompressionStream("deflate-raw"), LARGEST);
+export const squeeze = (b) => through(b, new CompressionStream("deflate-raw"));
+export const expand = (b, most = LARGEST) => through(b, new DecompressionStream("deflate-raw"), most);
 
 function toLetters(bytes) {
   let s = "";

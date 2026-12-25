@@ -32,7 +32,7 @@ export function startOnline(changes, draw) {
   refresh();
 }
 
-function setUp() {
+export function setUp() {
   const key = field("3. Paste the key here", { type: "password", autocomplete: "off", spellcheck: false, placeholder: "github_pat_…" });
   const error = el("p", "error"), go = Object.assign(el("button", "primary", "Connect"), { type: "submit" }), form = el("form", "stack", key.node, error, go);
   form.onsubmit = async (e) => {

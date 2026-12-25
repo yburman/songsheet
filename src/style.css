@@ -82,6 +82,7 @@ a.second { display: grid; place-items: center; text-decoration: none; } #page-st
 #finished { position: fixed; z-index: 20; top: calc(env(safe-area-inset-top) + 1rem); left: 50%; translate: -50%; width: max-content; max-width: calc(100vw - 2rem); padding: .75rem 1.25rem; border-radius: 12px; background: var(--chord); color: var(--on-chord); pointer-events: none; }
 .steps { padding-left: 1.2rem; display: grid; gap: .75rem; margin: 1rem 0; } .steps li { color: var(--soft); } .steps b { color: var(--text); }
 #library h2 { font-size: 1.5rem; } #where { color: var(--soft); font-size: .9375rem; margin-bottom: .75rem; }
+.swap { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: .5rem; }
 #songs { list-style: none; padding: 0; }
 #songs li { display: flex; align-items: center; border-top: 1px solid var(--line); }
 #songs .open { flex: 1; min-width: 0; text-align: left; padding: .8rem 0; }
@@ -266,3 +267,7 @@ dialog .primary { width: 100%; } dialog .done { margin-top: .75rem; } #arriving 
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 @media (max-width: 340px) { .tools { gap: .25rem; } .pill { padding: 0 .55rem; } .switch button { padding: 0 .4rem; } }
+.picks, .shares { list-style: none; padding: 0; margin: 0 0 1rem; } .picks { max-height: 40dvh; overflow-y: auto; border-block: 1px solid var(--line); }
+.picks .check input { flex: none; } .picks span { min-width: 0; overflow-wrap: anywhere; color: var(--soft); } .picks b { color: var(--text); font-weight: 600; }
+.key { font-size: 1.5rem; font-weight: 700; letter-spacing: .06em; font-variant-numeric: tabular-nums; } dialog p.key { color: var(--text); text-align: center; user-select: all; overflow-wrap: anywhere; }
+.shares li { padding: .75rem 0; border-top: 1px solid var(--line); } .shares b { font-size: 1.125rem; } .shares span { display: block; color: var(--soft); font-size: .9rem; } .shares div { display: flex; flex-wrap: wrap; gap: 0 1.25rem; } dialog .shares .plain { margin: 0; }

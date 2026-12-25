@@ -13,7 +13,7 @@ const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 /** { repo: "owner/name", token }, or null when this device keeps its songs to itself. */
 export const place = () => read(KEY, null);
 
-async function ask({ token }, path, { method = "GET", body, raw } = {}) {
+export async function ask({ token }, path, { method = "GET", body, raw } = {}) {
   let r;
   try {
     r = await fetch(`https://api.github.com/${path}`, {
@@ -21,7 +21,7 @@ async function ask({ token }, path, { method = "GET", body, raw } = {}) {
       headers: { Authorization: `Bearer ${token}`, Accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json" },
     });
   } catch { throw new Trouble("GitHub could not be reached. Your songs are safe on this device and will be saved online later."); }
-  if (r.status === 401) throw new Trouble("The key no longer works. It may have expired. Make a new one and connect again.");
+  if (r.status === 401) throw Object.assign(new Trouble("The key no longer works. It may have expired. Make a new one and connect again."), { status: 401 });
   if (r.status === 429 || (r.status === 403 && r.headers.get("x-ratelimit-remaining") === "0")) throw new Trouble("GitHub asked for a pause. Songs will be saved online in a while.");
   return r;
 }
@@ -59,7 +59,7 @@ export function readInvitation(hash) {
   throw new Trouble("That connecting code is incomplete. Show it again on the other device.");
 }
 
-const encode = (value) => {
+export const encode = (value) => {
   let s = "";
   for (const b of new TextEncoder().encode(JSON.stringify(value))) s += String.fromCharCode(b);
   return btoa(s);

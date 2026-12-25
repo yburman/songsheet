@@ -16,6 +16,7 @@ import { $, clock, closeBox, el, button, field, openBox, sureButton } from "./ui
 import { canListen, listen, shareTab } from "./ui/listen.js";
 import { accept, startOnline } from "./ui/online.js";
 import { dropGuitar, findGuitar } from "./ui/guitar.js";
+import { startShared, take } from "./ui/shared.js";
 import { closeSong, openSong } from "./ui/song.js";
 import { startStrumming } from "./ui/strum.js";
 import { acceptKey, clearSearch, searchFor, startSearch } from "./ui/youtube.js";
@@ -184,7 +185,7 @@ startSearch(async (id) => {
 $("link").oninput = async () => {
   clearSearch();
   const sent = $("link").value.split("#")[1] || "";
-  if (isSent(sent)) { $("link").value = ""; location.hash = sent; return; } // a sent song, pasted instead of opened
+  if (isSent(sent) || sent.startsWith("shared=")) { $("link").value = ""; location.hash = sent; return; } // sent or shared songs, pasted instead of opened
   const page = chordPage($("link").value);
   if (page) { // a chord page has its own place, which leaves this one free for a video
     $("link").value = "";
@@ -416,6 +417,11 @@ async function route() {
     await route();
     return acceptKey(id);
   }
+  if (id.startsWith("shared=")) {
+    history.replaceState(null, "", "#");
+    await route();
+    return take(id);
+  }
   if (id) $("arriving").hidden = true;
   if (id && id !== "about") {
     try {
@@ -436,4 +442,6 @@ addEventListener("hashchange", () => { if (location.hash.length > 1 && !isSent(l
 route();
 startStrumming(document.querySelector(".hero"));
 startLearning();
-startOnline(library.changes, async () => { if (!$("home").hidden) await drawLibrary(); });
+const drawIfHome = async () => { if (!$("home").hidden) await drawLibrary(); };
+startOnline(library.changes, drawIfHome);
+startShared(drawIfHome);
