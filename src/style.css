@@ -162,6 +162,8 @@ dialog .draft { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid va
 #pulse { max-width: 50rem; margin: 0 auto; display: flex; align-items: center; justify-content: center; gap: .9rem; min-height: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #count { display: flex; gap: .3rem; } #count i { width: 1.6rem; line-height: 1.6rem; text-align: center; font-style: normal; font-size: .8125rem; border-radius: 50%; background: var(--raise); color: var(--soft); }
 #follow { position: fixed; z-index: 1; bottom: calc(var(--foot, 9rem) + .75rem); left: 50%; transform: translateX(-50%); height: 44px; border-radius: 22px; box-shadow: 0 4px 16px #0008; }
+#to-top { position: fixed; z-index: 1; bottom: calc(var(--foot, 9rem) + .75rem); right: max(1rem, 50% - 25rem); margin: 0; border-radius: 50%; background: var(--raise); box-shadow: 0 4px 16px #0008; } #to-top:hover { color: var(--chord); }
+[data-corner="top left"] #to-top, [data-corner="bottom right"] #to-top { right: auto; left: max(1rem, 50% - 25rem); } /* where lines end, and clear of the video */
 #count i.on { background: var(--text); color: var(--bg); } #count i.on:first-child { background: var(--chord); color: var(--on-chord); } #coming { min-width: 9.5rem; }
 @media (min-width: 641px) { #coming { width: 13rem; white-space: nowrap; } } /* one width for every chord name, so the count beside it stays put */
 

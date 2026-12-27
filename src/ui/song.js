@@ -31,6 +31,8 @@ let voiced = [], voicedRow = -1, voicedCount = 0; // the words of each row, and 
 let live = { chord: -1, row: -1, slot: -1 };
 let scrolledAt = 0, away = false; // when the reader last scrolled, and whether they may have left the line being played
 let ours = 0, settled = 0;        // where we put the page, and when its contents last changed
+let began = null, resting = 0, fingers = 0, handled = 0; // where the reader's scrolling began, the wait for it to end, fingers on the screen, and when they last moved the page
+let aim = null, sent = 0, had = null; // the time the reader scrolled to, until the sound is there, when the sound was sent there, and `aim` before this scrolling
 let drift = null;                 // where the page is and how fast it moves, more finely than the browser tells
 let browsedAt = 0;                // when the reader last moved the row of chord shapes
 let player = null, clockwork = null, made = null, audio = null, mode = "silent", speed = 1, opened = 0, wasPlaying = false;
@@ -106,6 +108,7 @@ export function closeSong() {
   saveNow();
   player?.close();
   player = song = null;
+  began = null;
   dock(false);
   $("player").hidden = true;
   playing(false);
@@ -733,9 +736,10 @@ function drawStrum() {
 
 /** The player's time when the song's own clock starts. */
 const offset = () => (mode === "video" ? chart.offset || 0 : mode === "file" ? chart.lead || 0 : 0);
-const now = () => (player && !(place && !player.time) ? Math.max(0, clockwork.time - offset()) : place);
+const heard = () => (player && !(place && !player.time) ? Math.max(0, clockwork.time - offset()) : place);
+const now = () => aim ?? heard();
 let place = 0; // where a video that hasn't started yet will start
-const seek = (t) => { place = 0; player?.seek(Math.max(0, t + offset())); clockwork?.jump(); };
+const seek = (t) => { place = 0; aim = null; player?.seek(Math.max(0, t + offset())); clockwork?.jump(); };
 /** What this song plays unless the person chose otherwise: their recording, then YouTube, then nothing. */
 const best = () => { const can = [audio && "file", song.youtube && "video", "silent"].filter(Boolean); return can.includes(view.sound) ? view.sound : can[0]; };
 let lining = false, stuck = 0; // whether the line-up buttons show, and the wait for a video that didn't start
@@ -750,6 +754,7 @@ async function usePlayer(want, start = 0) {
   lining = false;
   glided = { t: 0, rest: 0 };
   lead = 0;
+  aim = null;
   dock(want === "video");
   place = want === "video" ? Math.max(0, start - offset()) : 0;
   $("away").hidden = want === "file" || !!getting || !song.youtube;
@@ -874,10 +879,13 @@ function find(list, t, start) {
 
 function tick() {
   if (!song) return;
+  // Right after a jump a video still tells its old time, so the page waits for it at the new place.
+  if (aim !== null && sent && (Math.abs(heard() - aim) < 1 || Date.now() - sent > 2000)) aim = null;
   const t = now(), paused = player?.paused ?? true;
-  if (!isTimed(chart) || ($("pane-chords").hidden && (chart.tab ?? made)?.from === undefined)) glide(t, paused);
+  offerTop(paused);
+  if (!exact()) glide(t, paused);
   if (!isTimed(chart)) return;
-  if (loop?.to != null && !paused && (t >= loop.end - 0.03 || t < loop.start - 0.5)) seek(loop.start);
+  if (loop?.to != null && !paused && aim === null && (t >= loop.end - 0.03 || t < loop.start - 0.5)) seek(loop.start);
   // Touching the page only when something changed keeps the browser from laying it out again for every frame.
   if ($("now").textContent !== clock(t)) $("now").textContent = clock(t);
   if ((document.activeElement !== $("seek") || !paused) && (paused || Math.abs($("seek").value - t) >= 0.2)) $("seek").value = t;
@@ -942,24 +950,102 @@ function tabLine(t) {
   return { node: playLine(i), part: (b - from - i * size + within) / size };
 }
 
-/* The page moves with the music, but a reader who scrolls is never pulled back. The page joins in again when the line being
+/* The page moves with the music, and the music with the reader: where their scrolling comes to rest, the song goes on from the
+   line there. Where it can't, such as outside a loop, the page stays with the reader and joins in again when the line being
    played comes into view, or when they ask for it. */
+
+const NUDGE = 24, REST = 350; // pixels too few to mean another line, and how long the page lies still before the song moves
+/** Whether every line on the page has its own time. */
+const exact = () => isTimed(chart) && !($("pane-chords").hidden && (chart.tab ?? made)?.from === undefined);
 
 function put(y) { window.scrollTo({ top: y, behavior: "instant" }); ours = scrollY; drift = null; }
 function rejoin() { scrolledAt = 0; away = false; drift = null; $("follow").hidden = true; }
-function wander() { scrolledAt = Date.now(); away = true; drift = null; }
+function wander() {
+  if (began === null) { began = ours; had = aim; }
+  scrolledAt = Date.now();
+  away = true;
+  drift = null;
+  rest();
+}
+function rest() { clearTimeout(resting); resting = setTimeout(land, REST); }
 for (const e of ["wheel", "touchmove"]) {
   $("player").addEventListener(e, (ev) => {
     if (ev.target.closest("#shapes") && (e === "touchmove" || Math.abs(ev.deltaX) > Math.abs(ev.deltaY))) browsedAt = Date.now();
     else if (!ev.target.closest("footer")) wander();
   }, { passive: true });
 }
+for (const e of ["touchstart", "touchend", "touchcancel"]) addEventListener(e, (ev) => { fingers = ev.touches.length; if (began !== null) rest(); }, { passive: true });
 // The scroll bar, keys and a page still coasting after a swipe only show up as movement that isn't ours.
+let tall = 0;
 addEventListener("scroll", () => {
   if (!song) return;
+  const { scrollHeight } = document.documentElement;
+  if (scrollHeight !== tall) { tall = scrollHeight; if (began === null) settled = Date.now(); } // the browser moved the page because its contents changed
   if (Math.abs(scrollY - ours) > 2 && Date.now() - settled > 200) wander();
   ours = scrollY;
+  if (began !== null) { handled = Date.now(); point(); }
+  offerTop(player?.paused ?? true);
 }, { passive: true });
+
+/** The time of the line that the reader has scrolled to: null if it is the one being played, undefined if the song can't go there. */
+function pointed() {
+  const here = scrollY <= 2 ? { t: 0 } : reading(), t = here?.t, line = (x) => ($("pane-chords").hidden ? tabLine(x).node : find(sheet, x + 0.05, (y) => y.start));
+  if (t === undefined || lining || (loop?.to != null && (t < loop.start || t >= loop.end))) return undefined;
+  return line(t) === line(heard()) ? null : t;
+}
+/** While the page is being scrolled, the line it would go on from lights up, and the sound plays on. */
+function point() {
+  if (!exact() || $("view-chords").hidden) return;
+  aim = Math.abs(scrollY - began) < NUDGE ? had : pointed() ?? null;
+  sent = 0;
+  if (player?.paused ?? true) tick();
+}
+/** The page has come to rest: go on from here. */
+function land() {
+  if (!song || began === null || fingers) return;
+  const by = scrollY - began;
+  began = null;
+  if (!player || $("view-chords").hidden || Math.abs(by) < 2) return;
+  if (!exact()) return landRoughly(by);
+  if (aim !== null) go();
+  else if (Math.abs(by) >= NUDGE && pointed() === undefined) return;
+  rejoin();
+  tick();
+}
+/** Without real times the reader knows the place better than we do. A short scroll only puts the page right, and a long one takes the sound along. */
+function landRoughly(by) {
+  const { top, height } = span(), whole = length();
+  if (scrollY <= 2) aim = 0;
+  else if (mode === "silent") aim = ((eye() - top) / height) * whole;
+  else if (Math.abs(by) > innerHeight / 2 && whole) aim = heard() + (by / height) * whole;
+  if (aim !== null) { aim = Math.max(0, Math.min(whole - 1, aim)); go(); }
+  scrolledAt = 0; // the page carries on from where it is
+}
+/** Send the sound to where the reader is. A video that isn't playing goes there once it plays, because moving it could start it. */
+function go() {
+  const t = aim, still = player.paused;
+  if (still && mode === "video") { sent = 0; return; }
+  if (still) player.pause(); // one that ran to its end would play again
+  seek(t);
+  if (!still) { aim = t; sent = Date.now(); }
+}
+
+/** The way back to the top. While playing it only shows for a moment after the page was scrolled by hand. */
+function offerTop(paused) {
+  const no = scrollY < innerHeight * 0.4 || $("view-chords").hidden || (!paused && Date.now() - handled > 5000);
+  if ($("to-top").hidden !== no) $("to-top").hidden = no;
+}
+$("to-top").onclick = () => {
+  if (loop) { loop = null; showLoop(); }
+  clearTimeout(resting);
+  began = null;
+  lead = 0;
+  put(0);
+  if (player && !lining) { aim = 0; go(); }
+  rejoin();
+  tick();
+  $("play").focus({ preventScroll: true });
+};
 $("follow").onclick = () => { rejoin(); tick(); $("play").focus({ preventScroll: true }); };
 
 /** Do something that redraws the page while what is being read stays where it is. */
@@ -978,12 +1064,14 @@ function reading() {
   if (!$("pane-chords").hidden) {
     let row = -1;
     rows.forEach((n, i) => { if (!n.hidden && (row < 0 || at(n) <= mark)) row = i; });
-    return row < 0 ? null : { row, top: at(rows[row]) };
+    if (row < 0) return null;
+    const top = at(rows[row]);
+    return { row, top, t: top > mark ? 0 : sheet[row].start };
   }
   const from = (chart.tab ?? made)?.from, lines = [...document.querySelectorAll("#tab-sheet .system")];
   if (from === undefined || !lines.length) return null;
-  const i = Math.max(0, lines.findLastIndex((n) => at(n) <= mark));
-  return { row: Math.max(0, find(sheet, chart.beats[Math.max(0, from + i * lineBeats())] ?? 0, (x) => x.start)), top: at(lines[i]) };
+  const i = Math.max(0, lines.findLastIndex((n) => at(n) <= mark)), top = at(lines[i]), t = chart.beats[Math.max(0, from + i * lineBeats())] ?? 0;
+  return { row: Math.max(0, find(sheet, t, (x) => x.start)), top, t: top > mark ? 0 : t };
 }
 function tabLineAt(t) {
   const from = (chart.tab ?? made)?.from;
@@ -1045,13 +1133,18 @@ function pulse(t, paused, c) {
 
 /** With no real timing, just move the page along evenly: over the length of the video if there is one, or at an easy pace. */
 let glided = { t: 0, rest: 0 }, lead = 0; // `lead`: how far the reader has moved the page from where we would have it
+const length = () => (mode === "video" ? Math.max(0, player.length - offset()) : chart.duration);
+/** Where the words, or the tab, begin on the screen, and how tall they are. */
+function span() {
+  const { top, height } = $("panes").getBoundingClientRect();
+  return { top, height: height - parseFloat(getComputedStyle($("pane-chords").hidden ? $("pane-tab") : $("sheet")).paddingBottom) };
+}
 function glide(t, paused) {
   const gone = t - glided.t, whole = chart.duration;
   glided.t = t;
   if (mode === "video") {
     if (paused || !player.length || $("view-chords").hidden) { drift = null; return; }
-    const { top, height } = $("panes").getBoundingClientRect(), pad = parseFloat(getComputedStyle($("pane-chords").hidden ? $("pane-tab") : $("sheet")).paddingBottom);
-    const y = top + scrollY + (height - pad) * Math.min(1, t / Math.max(1, player.length - offset()));
+    const { top, height } = span(), y = top + scrollY + height * Math.min(1, t / Math.max(1, length()));
     // The place is only a guess, so a reader who scrolls knows better: carry on from there.
     if (away) {
       lead = scrollY + eye() - y;
@@ -1074,7 +1167,7 @@ function frame() {
   else { running = false; playing(false); }
 }
 function playing(on) {
-  if (on && !wasPlaying) { preview.stop(); rejoin(); }
+  if (on && !wasPlaying) { preview.stop(); if (exact()) rejoin(); }
   if (!on) $("follow").hidden = true;
   const was = wasPlaying;
   wasPlaying = on;
@@ -1087,11 +1180,13 @@ function changed() {
   const on = player && !player.paused;
   if (on && mode === "video" && !lining && !$("source").hidden && player.running) drawSource();
   playing(!!on);
+  if (on && aim !== null && !sent && began === null) go();
   if (on && !running) { running = true; frame(); } else tick();
 }
 
 function pressPlay() {
   if (!player?.paused) return player?.pause();
+  if (aim !== null && !sent && began === null && mode === "video") seek(aim);
   player.play();
   // Some phones only start a video that was tapped itself.
   const mine = player, from = mine.time;
