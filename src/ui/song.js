@@ -16,7 +16,7 @@ import { BARS } from "../tab/write.js";
 import { capoOptions, chordName, fingerings, INTERVALS, keyName, same, shared, speller, voicings } from "../theory.js";
 import { diagram } from "./diagram.js";
 import { $, boxOpen, button, clock, closeBox, done, el, field, openBox, sureButton, svg } from "./dom.js";
-import { findGuitar, news, state as guitar } from "./guitar.js";
+import { dropGuitar, findGuitar, news, state as guitar } from "./guitar.js";
 import { filePlayer, silentPlayer, steady, youtubePlayer } from "./players.js";
 import { sendBox } from "./send.js";
 import { pluckChord } from "./sound.js";
@@ -46,7 +46,7 @@ export async function openSong(id, { addRecording, forget }) {
   useRecording = addRecording;
   removeSong = forget;
   chart = song.chart;
-  view = { capo: 0, shift: 0, simple: false, ...chart.view };
+  view = { capo: 0, shift: 0, ...chart.view, simple: true }; // every song opens simplified, with the original chords one tap away
   if (isTimed(chart) && !chart.book) chart.key = findKey(chart.chords); // how it is worked out got better since some songs were saved
   delete view.show; // every song opens on its chords, with the tab one tap away
   loop = null;
@@ -216,9 +216,9 @@ function drawOrigin() {
 
 /** Shows another version of the chart, with its own settings. */
 function use(next) {
-  const { sound } = view;
+  const { sound, simple } = view;
   chart = next;
-  view = { capo: 0, shift: 0, simple: false, ...next.view, ...(sound && { sound }) };
+  view = { capo: 0, shift: 0, ...next.view, simple, ...(sound && { sound }) };
   loop = null;
   head();
   steadily(relay);
@@ -270,7 +270,7 @@ function render() {
 /** A song with both opens on its chords. The tab can be shown beside them or alone. `fresh` is false when only what to show has changed. */
 function arrange(fresh = true) {
   if (fresh) made = null;
-  if (fresh && !chart.tab && isTimed(chart)) {
+  if (fresh && chart.tabs && !chart.tab && isTimed(chart)) {
     const tab = arrangeTab(chart, (i) => voicings(plan[i].s, view.simple)[0], (i) => name(plan[i].s));
     if (tab?.text) made = { source: "made", ...tab };
   }
@@ -412,14 +412,27 @@ news.addEventListener("found", async ({ id }) => {
   steadily(render);
 });
 function changeTab(tab) {
-  const { tab: _, ...rest } = chart;
-  chart = tab ? { ...rest, tab } : rest;
+  const { tab: _, tabs, ...rest } = chart;
+  chart = tab ? { ...rest, ...(tabs && { tabs }), tab } : rest; // removing it also ends the wish for one
   if (tab && !_) view.show = "both";
-  if (song) guitar.delete(song.id);
+  if (song && tab) guitar.delete(song.id); else if (song) dropGuitar(song.id);
   steadily(render);
   saveSoon();
 }
-const openTab = () => tabBox({ tab: chart.tab, only: !hasChords(chart), listen: audio && isTimed(chart) && canSeparate() && !guitar.get(song.id)?.step ? () => findGuitar(song.id, audio) : null }, changeTab);
+/** Tabs are only made for songs whose reader asked for one, here or when adding the song. */
+function getTab(listen) {
+  if (!chart.tab && !chart.tabs) {
+    chart.tabs = true;
+    view.show = "both";
+    steadily(render);
+    saveSoon();
+  }
+  if (listen) findGuitar(song.id, audio);
+}
+function openTab() {
+  const listen = !!audio && isTimed(chart) && canSeparate() && !guitar.get(song.id)?.step, arrange = isTimed(chart) && !chart.tab && !chart.tabs;
+  tabBox({ tab: chart.tab, shown: !!(chart.tab ?? made), only: !hasChords(chart), arrange, listen, get: () => getTab(listen) }, changeTab);
+}
 $("add-tab").onclick = $("edit-tab").onclick = openTab;
 for (const b of $("show").children) b.onclick = () => { view.show = b.dataset.show; steadily(() => arrange(false)); tick(); saveSoon(); };
 
@@ -628,7 +641,7 @@ function optionsBox() {
   smaller.setAttribute("aria-label", "Smaller text");
   larger.setAttribute("aria-label", "Larger text");
   list.append(el("div", "line", "Text size", el("span", "", smaller, larger)));
-  list.append(row(chart.tab ? "Edit guitar tab" : "Add guitar tab", "", openTab));
+  list.append(row(chart.tab ?? made ? "Edit guitar tab" : "Add guitar tab", "", openTab));
   const sounds = [(audio || waiting(song.id, false)) && ["file", "Recording"], song.youtube && ["video", "YouTube"], ["silent", "Off"]].filter(Boolean);
   if (sounds.length > 1) {
     const from = el("div", "switch", ...sounds.map(([m, text]) => { const b = button("", text, () => { view.sound = m; picked = true; saveSoon(); getting = null; if (m === "file" && !audio) bring(); else usePlayer(m); optionsBox(); }); b.setAttribute("aria-pressed", (getting ? "file" : mode) === m); return b; }));

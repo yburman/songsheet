@@ -52,9 +52,9 @@ export function playLine(i) {
 
 /**
  * Paste or change a tab. `save(tab)` gets { source, text }, or null to remove it. `only`: the song is nothing but this tab.
- * `listen`, when given, starts looking for the guitar in the recording.
+ * `shown`: there is a tab on the page, which can also be one that isn't saved. `get` has the app make one: it can `arrange` the chords, `listen` for the guitar, or both.
  */
-export function tabBox({ tab, only, listen }, save) {
+export function tabBox({ tab, shown, only, arrange, listen, get }, save) {
   const f = field("Your own tab", { value: tab?.text ?? "", rows: 10, maxLength: LONGEST_TAB, spellcheck: false, placeholder: "e|-----0---|\nB|---1---1-|\nG|-0-------|\nD|---------|\nA|-3-------|\nE|---------|" }, "textarea");
   f.input.classList.add("mono");
   f.input.wrap = "off";
@@ -66,7 +66,8 @@ export function tabBox({ tab, only, listen }, save) {
     save({ source: tab?.source ?? "pasted", text });
     closeBox();
   };
-  const hear = listen ? [el("p", "", "The app can pull the guitar out of the recording and write down what it plays. That takes a few minutes, and you can keep using the page."), button("primary", "Listen for the guitar", () => { closeBox(); listen(); })] : [];
-  const remove = tab && !only ? [sureButton("plain danger", "Remove this tab", "Press again to remove it", () => { save(null); closeBox(); })] : [];
+  const says = [arrange && "The app can arrange a tab from the chords right away.", listen && `${arrange ? "It then pulls" : "The app can pull"} the guitar out of the recording and ${arrange ? "writes" : "write"} down what it plays. That takes a few minutes, and you can keep using the page.`].filter(Boolean).join(" ");
+  const hear = says ? [el("p", "", says), button("primary", arrange ? "Get the tab" : "Listen for the guitar", () => { closeBox(); get(); })] : [];
+  const remove = shown && !only ? [sureButton("plain danger", "Remove this tab", "Press again to remove it", () => { save(null); closeBox(); })] : [];
   openBox(el("h2", "", "Guitar tab"), ...hear, form, ...remove, button("plain", "Cancel", closeBox));
 }

@@ -110,10 +110,10 @@ function readPageText() {
   const text = $("page-text").value, { text: sheet, tab, title, artist } = readPaste(text);
   if (title) suggest({ title, artist });
   const n = sheet && pastedChart(sheet).chords.length, capo = /^\{capo: (\d+)\}/.exec(sheet)?.[1];
-  $("page-found").textContent = !text.trim() ? "" : n ? `Found ${n} chord${n > 1 ? "s" : ""}${capo ? `, capo on fret ${capo}` : ""}${tab ? ", and a guitar tab" : ""}.` : tab ? "Found a guitar tab, but no chords." : "No chords found in that text. Copy the part of the page with the chords over the words.";
+  $("page-found").textContent = !text.trim() ? "" : n ? `Found ${n} chord${n > 1 ? "s" : ""}${capo ? `, capo on fret ${capo}` : ""}${tab ? ", and a guitar tab" : ""}.${tab && !$("tabs").checked ? " Tick “Also get the guitar tab” above to keep the tab too." : ""}` : tab ? "Found a guitar tab, but no chords." : "No chords found in that text. Copy the part of the page with the chords over the words.";
   return { sheet, tab };
 }
-$("page-text").oninput = readPageText;
+$("page-text").oninput = $("tabs").onchange = readPageText;
 $("page-paste").hidden = !navigator.clipboard?.readText;
 $("page-paste").onclick = async () => {
   fail("");
@@ -240,7 +240,7 @@ function offerListening(id) {
   const can = !!id && canListen();
   $("listen").hidden = !id;
   $("listen-now").hidden = $("fast-line").hidden = !can;
-  $("listen-help").textContent = can ? "Plays the video here and works out the chords, words, rhythm and tab while it runs. The song opens by itself when it's finished. Choose Share when your browser asks. The sound is not kept."
+  $("listen-help").textContent = can ? "Plays the video here and works out the chords, words and rhythm while it runs. The song opens by itself when it's finished. Choose Share when your browser asks. The sound is not kept."
     : "To have AI listen to a video, open this page in Chrome or Edge on a computer.";
   $("sung").hidden = $("look-line").hidden = !can && !picked.file;
 }
@@ -281,6 +281,7 @@ async function addRecording(song, file, now = false) {
     readPageText();
   }
   if (song.chart.tab?.source === "pasted") $("tab-text").value = song.chart.tab.text;
+  $("tabs").checked = !!(song.chart.tabs || song.chart.tab?.source === "ai"); // it has one already
   $("own-tab").open = !!($("lyrics").value || $("tab-text").value);
   $("song-title").value = song.title;
   $("song-artist").value = song.artist;
@@ -319,9 +320,10 @@ form.onsubmit = async (e) => {
   const title = $("song-title").value.trim() || "Untitled", artist = $("song-artist").value.trim();
   const pasted = copied.text ? pastedChart(copied.text, { link: page?.link, site: page?.site, title, artist }) : null;
   const lyrics = $("lyrics").value.trim() ? $("lyrics").value : pasted?.lyrics ?? "";
-  const text = clean($("tab-text").value) || copied.tab;
+  // Tabs only come with a song when asked for. A tab that was typed in, or is all there is on a page, was.
+  const tabs = $("tabs").checked, text = clean($("tab-text").value) || (tabs || !copied.text ? copied.tab : "");
   if (text && !hasTab(text)) return fail("No tab found in the text you pasted. A tab has six lines of dashes and fret numbers, one for each string.");
-  const tab = text ? { source: "pasted", text } : replaces?.chart.tab?.source === "ai" ? replaces.chart.tab : null;
+  const tab = text ? { source: "pasted", text } : tabs && replaces?.chart.tab?.source === "ai" ? replaces.chart.tab : null;
   if (!added && !shared && !match && !tab && !pasted) {
     if (page) { $("copied").open = true; return fail("Copy the chords from that page, then paste them here."); }
     if (isWords(link) && !$("song-title").value.trim()) return searchNow();
@@ -381,6 +383,7 @@ form.onsubmit = async (e) => {
     }
     if (video) { chart.offset = video.offset; if (video.part) chart.part = true; }
     if (tab) chart.tab = tab;
+    if (tabs) chart.tabs = true;
     if (replaces) chart.view = { ...chart.view, ...replaces.chart.view };
     if (!video) delete chart.view.sound; // a recording that was just added is what they want to hear
     onStep("Comparing it with your other songs", 0.99);
@@ -389,7 +392,7 @@ form.onsubmit = async (e) => {
     let lost = null;
     if (!video) await library.setAudio(song.id, added).catch((x) => { lost = x; console.warn("recording", x); });
     // The guitar takes longest to find, so that happens while the song is already open.
-    if (canSeparate() && tab?.source !== "pasted") findGuitar(song.id, video?.sound ?? added);
+    if (tabs && canSeparate() && tab?.source !== "pasted") findGuitar(song.id, video?.sound ?? added);
     navigator.storage?.persist?.();
     clearForm();
     finished = song.id;

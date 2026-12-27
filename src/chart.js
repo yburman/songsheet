@@ -1,5 +1,5 @@
 // A chart is what gets saved for a song: what was heard, plus the reader's own lyrics and settings.
-// { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple, swaps }, book?, tab?, model?, passages? }
+// { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple, swaps }, book?, tab?, tabs?, model?, passages? }
 // `offset` is the video's time when the song's own clock starts, and `lead` the same for a recording added to a song heard from a video.
 // `learned` tells what came from the person's other songs: { words?, chords?, lyrics? }, each { id, title, stamp }, or { off: true } when they
 // turned that down. `raw` then keeps what was heard before: { heard, chords, book } (see learn.js).
@@ -9,6 +9,7 @@
 // `lyricsFrom` names the website that the words were looked up on, when nobody typed them.
 // `looked` is there once that website had words for this song, whether they fitted or not.
 // `tab` is a guitar tab kept beside the chords: { source: "pasted" | "ai", text }. A song can have a tab and no chords at all.
+// `tabs` is true when the person asked for a tab: only then does the app arrange one, or listen for the guitar.
 // `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
 // `checked` tells whether the database chart's key matches the real recording's, the only sign that it belongs to the song.
 // `source` is there when the chords were copied from a website: its name, with `link` and `text`, the sheet as written (see songbook/pasted.js).

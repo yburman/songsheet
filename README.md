@@ -48,7 +48,7 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 | Which language is sung | `src/analysis/lyrics.worker.js` | AI (Whisper) |
 | Guitar out of the band | `src/analysis/stems.worker.js` | AI (Demucs) |
 | Fitting pasted lyrics, laying out the page | `src/analysis/lyrics.js`, `sheet.js` | text matching |
-| Guitar tabs | `src/tab`, `src/ui/tab.js`, `src/ui/guitar.js` | arranged from the chords, heard by AI, or your own |
+| Guitar tabs, only when asked for | `src/tab`, `src/ui/tab.js`, `src/ui/guitar.js` | arranged from the chords, heard by AI, or your own |
 | Tab from the guitar alone | `src/analysis/tab.worker.js`, `guitab` | AI (Guitab) |
 | One steady tempo from the beats | `src/analysis/beats.js` | ordinary code |
 | Strumming | `src/analysis/strumming.js` | estimate |
