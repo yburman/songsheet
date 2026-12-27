@@ -239,7 +239,7 @@ function offerListening(id) {
 $("listen-now").onclick = () => { fail(""); picked.shared = shareTab(); picked.shared.catch(() => {}); form.requestSubmit(); };
 
 const LOOK = "lyricord-look-up";
-function readLook() { try { $("look-up").checked = localStorage.getItem(LOOK) === "yes"; } catch { /* no storage: it stays off */ } }
+function readLook() { try { $("look-up").checked = localStorage.getItem(LOOK) !== "no"; } catch { /* no storage: it stays on */ } }
 $("look-up").onchange = () => { try { localStorage.setItem(LOOK, $("look-up").checked ? "yes" : "no"); } catch { /* it just won't be remembered */ } };
 readLook();
 
