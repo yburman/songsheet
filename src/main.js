@@ -40,13 +40,14 @@ const fail = say;
 
 /* ---------- Library ---------- */
 
+const SOUND = { online: "recording on all your devices", here: "recording on this device only", big: "recording too large to carry over" };
 async function drawLibrary() {
-  const songs = await library.list();
+  const songs = await library.list(), sound = await recordings.whereabouts().catch(() => new Map());
   $("none").hidden = !!songs.length;
   drawMove(songs.length);
   $("songs").replaceChildren(...songs.map((s) => {
     const open = button("open", "", () => (location.hash = s.id));
-    open.append(el("b", "", s.title), el("span", "", [s.artist, ...(hasChords(s.chart) ? [`Key of ${keyName(s.chart.key)}`, isTimed(s.chart) ? `${Math.round(s.chart.bpm)} bpm` : s.chart.book.source ? `from ${siteName(s.chart.book.source)}` : "from the chord database", s.chart.tab && "with guitar tab"] : ["Guitar tab"])].filter(Boolean).join(", ")));
+    open.append(el("b", "", s.title), el("span", "", [s.artist, ...(hasChords(s.chart) ? [`Key of ${keyName(s.chart.key)}`, isTimed(s.chart) ? `${Math.round(s.chart.bpm)} bpm` : s.chart.book.source ? `from ${siteName(s.chart.book.source)}` : "from the chord database", s.chart.tab && "with guitar tab"] : ["Guitar tab"]), SOUND[sound.get(s.id)]].filter(Boolean).join(", ")));
     const del = sureButton("del", "Remove", "Remove for good?", async () => {
       try { await forget(s.id); await drawLibrary(); } catch (e) { fail(e.message); }
     });
@@ -381,15 +382,18 @@ form.onsubmit = async (e) => {
     if (video) { chart.offset = video.offset; if (video.part) chart.part = true; }
     if (tab) chart.tab = tab;
     if (replaces) chart.view = { ...chart.view, ...replaces.chart.view };
+    if (!video) delete chart.view.sound; // a recording that was just added is what they want to hear
     onStep("Comparing it with your other songs", 0.99);
     const song = await library.save(await taught({ ...about, chart }));
     // The chart is what matters. If the recording doesn't fit on the device, it can be added again later.
-    if (!video) await library.setAudio(song.id, added).catch(() => {});
+    let lost = null;
+    if (!video) await library.setAudio(song.id, added).catch((x) => { lost = x; console.warn("recording", x); });
     // The guitar takes longest to find, so that happens while the song is already open.
     if (canSeparate() && tab?.source !== "pasted") findGuitar(song.id, video?.sound ?? added);
     navigator.storage?.persist?.();
     clearForm();
     finished = song.id;
+    unkept = lost && "The song is saved, but this device had no room for its recording.";
     location.hash = song.id;
   } catch (err) {
     if (err.name !== "AbortError" && !mine.signal.aborted) {
@@ -442,9 +446,9 @@ async function takeIn(hash) {
 }
 
 /** The song that was just listened to, until its page has said so. */
-let finished = null;
+let finished = null, unkept = null;
 function sayFinished({ title, chart }) {
-  $("finished-about").textContent = chart.part ? `Heard the first ${clock(chart.duration)}.` : chart.heard.length ? "The whole song was heard, words included." : "The whole song was heard.";
+  $("finished-about").textContent = unkept ? unkept : chart.part ? `Heard the first ${clock(chart.duration)}.` : chart.heard.length ? "The whole song was heard, words included." : "The whole song was heard.";
   $("finished").hidden = false;
   // Seen from another tab, the title is the only sign. The message waits until someone is there to read it.
   const name = document.title;
@@ -497,12 +501,26 @@ async function route() {
   $("about").hidden = !id;
   $("home").hidden = !!id;
   if (!id) await drawLibrary().catch((e) => fail(e.message));
+  if (!id) renew();
   if (location.hash.slice(1) === id) window.scrollTo(0, id ? 0 : homeAt);
 }
 addEventListener("hashchange", () => { if (location.hash.length > 1 && !isSent(location.hash.slice(1))) fail(""); route(); });
 route();
 startStrumming(document.querySelector(".hero"));
 startLearning();
+/* An app on the Home Screen, or a tab, can stay open for days. When someone comes back to it and a newer version is out, it starts over with that. */
+let stale = false; // whether a newer version is out
+function renew() {
+  const typed = [...form.querySelectorAll("input[type=text], textarea")].some((f) => f.value) || !!picked.file;
+  if (stale && !work && !recordings.sending() && !$("box").open && !$("home").hidden && !typed) location.reload(); // otherwise the next time they are on the first page
+}
+document.addEventListener("visibilitychange", async () => {
+  const mine = document.querySelector("script[type=module][src]")?.getAttribute("src");
+  if (document.hidden || !mine || !import.meta.env.PROD) return;
+  const page = await fetch("./", { cache: "no-cache" }).then((r) => (r.ok ? r.text() : ""), () => ""), newest = /<script[^>]+src="([^"]*assets\/index-[^"]+)"/.exec(page)?.[1];
+  stale = !!newest && newest !== mine;
+  renew();
+});
 const drawIfHome = async () => { if (!$("home").hidden) await drawLibrary(); };
 startOnline(library.changes, drawIfHome);
 startShared(drawIfHome);

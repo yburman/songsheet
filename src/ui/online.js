@@ -1,6 +1,6 @@
 // Setting up the online library, and saying how it is doing.
 import { connect, disconnect, NAME, place, readInvitation, sync, Trouble } from "../data/online.js";
-import { LARGEST, syncRecordings, used } from "../data/recordings.js";
+import { LARGEST, sending, syncRecordings, used } from "../data/recordings.js";
 import { $, button, closeBox, done, el, field, openBox, sureButton } from "./dom.js";
 import { bringBox, codeLine, connectingLink, copyButton, drawMove, inPhoneBrowser, toHomeBox } from "./move.js";
 import { code } from "./send.js";
@@ -22,9 +22,11 @@ export async function refresh() {
     const saved = "Saved online. Every device you connect has these songs.";
     say(saved);
     const big = await syncRecordings((nth, count) => say(`Songs are saved online. Saving recording ${nth} of ${count}. Keep this page open.`));
+    await redraw();
     say(big ? `${saved} ${big === 1 ? "One recording is" : `${big} recordings are`} over ${LARGEST / 1e6} MB and ${big === 1 ? "stays" : "stay"} on this device. An MP3 or M4A of the song would fit.` : saved);
   } catch (e) { say(why(e)); }
 }
+addEventListener("beforeunload", (e) => { if (sending()) e.preventDefault(); });
 let due = 0;
 const soon = () => { clearTimeout(due); due = setTimeout(refresh, 2500); };
 

@@ -4,8 +4,8 @@
 import * as library from "./library.js";
 import { alone, ask, inspect, KEYS, place, read, Trouble, write } from "./online.js";
 
-/** GitHub refuses files over 100 MB and asks for repositories under 5 GB. Whole albums as WAV would get there quickly. */
-export const LARGEST = 30e6;
+/** GitHub refuses larger ones when they come from a browser: people report that it stops at 42 MB. It also asks for repositories under 5 GB. */
+export const LARGEST = 40e6;
 const FULL = 4.5e6; // kilobytes, as GitHub counts a repository
 const { recordings: KNOWN, dropped: DROPPED } = KEYS;
 
@@ -51,15 +51,16 @@ function letters(bytes) {
 }
 
 let running = null, again = false;
-/** Send what is new here and find out what is new online. `onStep(nth, count)` tells how far it is. Resolves to how many recordings were too big to send. */
+/** Send what is new here and find out what is new online. `onStep(nth, count)` tells how far it is. Resolves to how many recordings were too big to send. Throws when one could not be sent. */
 export function syncRecordings(onStep = () => {}) {
   if (!place()) return Promise.resolve(0);
   if (running) { again = true; return running; }
   running = (async () => {
     let big, tries = 0;
     do { again = false; big = await once(onStep); } while (again && place() && tries++ < 3);
+    if (again) throw new Trouble("GitHub didn't take a recording. It will be tried again.");
     return big;
-  })().finally(() => { running = null; });
+  })().finally(() => { running = null; busy = false; });
   return running;
 }
 
@@ -92,8 +93,11 @@ async function once(onStep) {
     const blob = await library.getAudio(id);
     if (!blob) continue;
     if (blob.size > LARGEST) { big++; continue; }
-    const bytes = new Uint8Array(await blob.arrayBuffer()), sha = await gitSha(bytes);
+    const read = await blob.arrayBuffer().catch((e) => console.warn("recording", e));
+    if (!read) continue; // the browser lost it, which should not keep the others here
+    const bytes = new Uint8Array(read), sha = await gitSha(bytes);
     if (online.get(id)?.sha !== sha) {
+      busy = true;
       onStep(i + 1, fresh.length);
       room ??= FULL - (await inspect(where)).size; // this also makes sure that the repository is still private
       if (room < bytes.length / 1000) throw new Trouble("Your online library is full, so new recordings stay on this device. The songs themselves are still saved.");
@@ -144,6 +148,18 @@ async function load(id, tell) {
   // Without room to keep it, it still plays now, and is loaded again next time.
   if (await library.get(id)) await library.putAudio(id, blob).then(() => { know(id, { have: sha }); navigator.storage?.persist?.(); }, (e) => console.warn("recording", e));
   return blob;
+}
+
+/** Whether recordings are on their way right now, so the page should stay open. */
+export const sending = () => busy;
+let busy = false;
+
+/** Where each song's recording is: Map of id to "online" (all connected devices get it), "here" (this device only) or "big" (here, and too large to carry over). */
+export async function whereabouts() {
+  const known = place() ? all() : {}, found = new Map(Object.entries(known).filter(([, r]) => r.sha).map(([id]) => [id, "online"]));
+  for (const id of await library.audioIds()) if (!known[id]?.have || !known[id].sha) found.set(id, "here");
+  for (const [id, at] of found) if (at === "here" && (await library.getAudio(id))?.size > LARGEST) found.set(id, "big");
+  return found;
 }
 
 /** How much the recordings online take up, in bytes, and how many there are. */

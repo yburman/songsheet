@@ -35,10 +35,17 @@ const tell = () => changes.dispatchEvent(new Event("change"));
 
 export const list = async () => (await run("songs", "readonly", (s) => s.getAll())).sort((a, b) => b.updated - a.updated);
 export const get = (id) => run("songs", "readonly", (s) => s.get(id));
-export const getAudio = (id) => run("audio", "readonly", (s) => s.get(id));
+// Recordings are stored as plain bytes, because Safari sometimes can't store files, or can't read them back later. Older ones here are still files.
+export async function getAudio(id) {
+  const kept = await run("audio", "readonly", (s) => s.get(id));
+  return kept?.bytes ? new Blob([kept.bytes], { type: kept.type }) : kept;
+}
 export const audioIds = () => run("audio", "readonly", (s) => s.getAllKeys());
 /** Store a recording exactly as it is, such as one from the online library. */
-export const putAudio = (id, blob) => run("audio", "readwrite", (s) => s.put(blob, id));
+export async function putAudio(id, blob) {
+  const bytes = await blob.arrayBuffer();
+  await run("audio", "readwrite", (s) => s.put({ type: blob.type, bytes }, id));
+}
 /** Store a recording that the person just added. */
 export async function setAudio(id, blob) {
   await putAudio(id, blob);
