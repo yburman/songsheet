@@ -1,8 +1,10 @@
 // Sharing songs from the online library with other people, and taking a copy of theirs.
 import * as library from "../data/library.js";
 import { place, Trouble } from "../data/online.js";
+import { isCode } from "../data/code.js";
 import { find, NotReady, prepare, readKey, share, SHARED, shares, showKey, stop } from "../data/shared.js";
 import { $, button, closeBox, done, el, field, openBox, sureButton } from "./dom.js";
+import { bringBox } from "./move.js";
 import { setUp } from "./online.js";
 import { code } from "./send.js";
 
@@ -114,6 +116,7 @@ export function take(hash = "") {
   const error = el("p", "error"), go = Object.assign(el("button", "primary", "Find songs"), { type: "submit" }), form = el("form", "stack", key.node, error, go);
   form.onsubmit = (e) => {
     e.preventDefault();
+    if (isCode(key.input.value)) return bringBox(key.input.value); // a code for connecting one's own device, typed in the wrong place
     working(go, error, "Looking…", async () => { const got = await find(readKey(key.input.value)); if (form.isConnected && $("box").open) await foundBox(got); });
   };
   openBox(el("h2", "", "Add shared songs"), el("p", "", "Type the key you were given, or paste the link."), form, button("done", "Cancel", closeBox));

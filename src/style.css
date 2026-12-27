@@ -82,6 +82,7 @@ a.second { display: grid; place-items: center; text-decoration: none; } #page-st
 #finished { position: fixed; z-index: 20; top: calc(env(safe-area-inset-top) + 1rem); left: 50%; translate: -50%; width: max-content; max-width: calc(100vw - 2rem); padding: .75rem 1.25rem; border-radius: 12px; background: var(--chord); color: var(--on-chord); pointer-events: none; }
 .steps { padding-left: 1.2rem; display: grid; gap: .75rem; margin: 1rem 0; } .steps li { color: var(--soft); } .steps b { color: var(--text); }
 #library h2 { font-size: 1.5rem; } #where { color: var(--soft); font-size: .9375rem; margin-bottom: .75rem; }
+#bring { margin: .25rem 0 1rem; padding: 1rem; border-radius: 16px; background: var(--raise); } #bring p { margin: 0 0 .75rem; } #bring .second { margin: 0; }
 .swap { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: .5rem; }
 #songs { list-style: none; padding: 0; }
 #songs li { display: flex; align-items: center; border-top: 1px solid var(--line); }

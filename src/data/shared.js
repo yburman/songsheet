@@ -9,7 +9,8 @@ import * as library from "./library.js";
 import { ask, encode, place, Trouble } from "./online.js";
 
 export const SHARED = "songsheet-shared";
-const LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ", LENGTH = 10; // no I, L, O or U, which are easily misread
+export const LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // no I, L, O or U, which are easily misread
+const LENGTH = 10;
 const VERSION = 1, MOST = 2000, LARGEST = 60_000_000;
 /** Sharing has to be set up first, or again. */
 export class NotReady extends Trouble {}
@@ -19,9 +20,12 @@ export class NotReady extends Trouble {}
 /** The site's own address tells whose songs a key without a name belongs to. */
 const host = () => /^([\w-]+)\.github\.io$/i.exec(globalThis.location?.hostname ?? "")?.[1].toLowerCase() ?? null;
 
+/** What was typed, with easily mixed up letters put right. */
+export const tidy = (text) => text.toUpperCase().replace(/[\s-]/g, "").replaceAll("O", "0").replace(/[IL]/g, "1");
+
 /** Reads a key as typed, or a link that holds one: { owner, key }. */
 export function readKey(text, home = host()) {
-  const parts = text.trim().split("#shared=").at(-1).split("/"), key = parts.pop().toUpperCase().replace(/[\s-]/g, "").replaceAll("O", "0").replace(/[IL]/g, "1");
+  const parts = text.trim().split("#shared=").at(-1).split("/"), key = tidy(parts.pop());
   const owner = (parts.length ? parts.pop().trim() : home)?.toLowerCase();
   if (parts.length || key.length !== LENGTH || [...key].some((c) => !LETTERS.includes(c)) || !/^[a-z\d][a-z\d-]{0,38}$/.test(owner ?? "")) throw new Trouble("That key isn't complete. It has 10 letters and numbers, like K7QF2-M9XTB.");
   return { owner, key };
@@ -31,17 +35,19 @@ export function showKey({ owner, key }, home = host()) {
   const short = `${key.slice(0, 5)}-${key.slice(5)}`;
   return owner.toLowerCase() === home ? short : `${owner}/${short}`;
 }
-const newKey = () => [...crypto.getRandomValues(new Uint8Array(LENGTH))].map((b) => LETTERS[b % 32]).join("");
+export const randomKey = (length = LENGTH) => [...crypto.getRandomValues(new Uint8Array(length))].map((b) => LETTERS[b % 32]).join("");
 
-/** The file's name and its lock. Slow on purpose: the files are public, so guessing keys has to be hopeless. */
-async function derive({ owner, key }) {
+/** A name to store something under and its lock, both from a key. Slow on purpose: others can get at what is stored, so guessing keys has to be hopeless. */
+export async function derive(key, salt) {
   const secret = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), "PBKDF2", false, ["deriveBits"]);
-  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-512", iterations: 250_000, salt: new TextEncoder().encode(`lyricord-shared:${owner.toLowerCase()}`) }, secret, 384));
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-512", iterations: 250_000, salt: new TextEncoder().encode(salt) }, secret, 384));
   return {
     file: [...bits.subarray(32)].map((b) => b.toString(16).padStart(2, "0")).join(""),
     lock: await crypto.subtle.importKey("raw", bits.subarray(0, 32), "AES-GCM", false, ["encrypt", "decrypt"]),
   };
 }
+
+const deriveShared = ({ owner, key }) => derive(key, `lyricord-shared:${owner.toLowerCase()}`);
 
 /* ---------- Songs to a locked file and back ---------- */
 
@@ -72,7 +78,7 @@ export async function unpack(file, lock) {
 
 /** The songs behind a key. No GitHub account or key is needed for this. */
 export async function find(where) {
-  const { file, lock } = await derive(where);
+  const { file, lock } = await deriveShared(where);
   let r;
   try { r = await fetch(`https://api.github.com/repos/${where.owner}/${SHARED}/contents/${file}`, { cache: "no-store", headers: { Accept: "application/vnd.github.raw+json" } }); } catch { throw new Trouble("GitHub could not be reached. Check your connection and try again."); }
   if (r.status === 404) throw new Trouble("No songs were found with that key. Check it for a typing mistake, or ask whether the songs are still shared.");
@@ -141,12 +147,12 @@ export async function prepare(token) {
 }
 
 /** Share these songs under a new key, or bring an earlier share up to date. `all` means every song, also ones added before a later update. */
-export async function share({ ids, all, key = newKey() }) {
+export async function share({ ids, all, key = randomKey() }) {
   const songs = (await library.list()).filter((s) => all || ids.includes(s.id)).slice(0, MOST);
   if (!songs.length) throw new Trouble("None of those songs are on this device any more.");
   const { token } = (await load()).value, where = { owner: owner(), key };
   if (!token) throw new NotReady("");
-  const { file, lock } = await derive(where);
+  const { file, lock } = await deriveShared(where);
   await publish(token, file, letters(await pack(songs, lock)), "Share songs");
   const entry = { key, ids: songs.map((s) => s.id), all: !!all, count: songs.length, made: Date.now() };
   await change((v) => ({ ...v, shares: [...v.shares.filter((s) => s.key !== key), entry] }));
@@ -155,6 +161,6 @@ export async function share({ ids, all, key = newKey() }) {
 
 /** The key stops working. Copies that people already have stay theirs. */
 export async function stop(key) {
-  await publish((await load()).value.token, (await derive({ owner: owner(), key })).file, null, "Stop sharing");
+  await publish((await load()).value.token, (await deriveShared({ owner: owner(), key })).file, null, "Stop sharing");
   await change((v) => ({ ...v, shares: v.shares.filter((s) => s.key !== key) }));
 }

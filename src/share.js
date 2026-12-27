@@ -171,12 +171,12 @@ async function through(bytes, stream, most = Infinity) {
 export const squeeze = (b) => through(b, new CompressionStream("deflate-raw"));
 export const expand = (b, most = LARGEST) => through(b, new DecompressionStream("deflate-raw"), most);
 
-function toLetters(bytes) {
+export function toLetters(bytes) {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
-function fromLetters(text) {
+export function fromLetters(text) {
   try { return Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0)); } catch { throw broken(); }
 }
 // Codes hold digits far more tightly than letters: 29 bytes fit exactly in 70 digits.

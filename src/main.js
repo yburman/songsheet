@@ -16,6 +16,7 @@ import { $, clock, closeBox, el, button, field, openBox, sureButton } from "./ui
 import { canListen, listen, shareTab } from "./ui/listen.js";
 import { accept, startOnline } from "./ui/online.js";
 import { dropGuitar, findGuitar } from "./ui/guitar.js";
+import { drawMove, startMove } from "./ui/move.js";
 import { startShared, take } from "./ui/shared.js";
 import { closeSong, openSong } from "./ui/song.js";
 import { startStrumming } from "./ui/strum.js";
@@ -37,6 +38,7 @@ const fail = say;
 async function drawLibrary() {
   const songs = await library.list();
   $("none").hidden = !!songs.length;
+  drawMove(songs.length);
   $("songs").replaceChildren(...songs.map((s) => {
     const open = button("open", "", () => (location.hash = s.id));
     open.append(el("b", "", s.title), el("span", "", [s.artist, ...(hasChords(s.chart) ? [`Key of ${keyName(s.chart.key)}`, isTimed(s.chart) ? `${Math.round(s.chart.bpm)} bpm` : s.chart.book.source ? `from ${siteName(s.chart.book.source)}` : "from the chord database", s.chart.tab && "with guitar tab"] : ["Guitar tab"])].filter(Boolean).join(", ")));
@@ -452,4 +454,5 @@ startLearning();
 const drawIfHome = async () => { if (!$("home").hidden) await drawLibrary(); };
 startOnline(library.changes, drawIfHome);
 startShared(drawIfHome);
+startMove(drawIfHome);
 if (import.meta.env.PROD) addEventListener("load", () => navigator.serviceWorker?.register("./sw.js").catch((e) => console.warn("offline copy", e)));
