@@ -30,7 +30,9 @@ test("other text is refused with a reason", async () => {
 
 test("a typed code finds the connection, and the message service can't read it", async () => {
   const topics = new Map();
+  let busy = 1;
   const server = createServer(async (q, r) => {
+    if (busy-- > 0) { r.statusCode = 503; return r.end(); } // turned away once
     const topic = q.url.slice(1).split("/")[0];
     if (q.method === "POST") { let body = ""; for await (const c of q) body += c; topics.set(topic, body); return r.end("{}"); }
     r.end(topics.has(topic) ? `${JSON.stringify({ event: "message", message: topics.get(topic) })}\n` : "");

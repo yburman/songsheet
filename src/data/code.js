@@ -14,21 +14,33 @@ export const showCode = (code) => code.match(/.{4}/g).join("-");
 const place = (code) => derive(code, "lyricord-connect");
 const base64 = (bytes) => btoa(String.fromCharCode(...bytes));
 
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** ntfy.sh now and then turns a request away for a moment, so ask a few times. */
+async function ask(path, options) {
+  for (let tries = 0; ; tries++) {
+    try {
+      const r = await fetch(`${relay}/${path}`, options);
+      if (r.ok || tries === 2) return r;
+    } catch (e) { if (tries === 2) throw e; }
+    await pause(1000);
+  }
+}
+
 /** Leave this device's connection for another one. Resolves to the code that finds it. */
 export async function leave(what = invitation()) {
   const code = randomKey(LENGTH), { file, lock } = await place(code), iv = crypto.getRandomValues(new Uint8Array(12));
   const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, lock, new TextEncoder().encode(what)));
   let r;
-  try { r = await fetch(`${relay}/${file}`, { method: "POST", headers: { Firebase: "no" }, body: base64(Uint8Array.of(...iv, ...sealed)) }); } catch { throw new Trouble("A code could not be made. Check your connection, or use one of the other ways."); }
+  try { r = await ask(file, { method: "POST", headers: { Firebase: "no" }, body: base64(Uint8Array.of(...iv, ...sealed)) }); } catch { throw new Trouble("A code could not be made. Check your connection, or use one of the other ways."); }
   if (!r.ok) throw new Trouble("A code could not be made just now. Use one of the other ways.");
+  // It can be found only a second or two later. Nobody should be shown a code that doesn't work yet.
+  for (let tries = 0; tries < 6 && !(await find(file, lock).catch(() => null)); tries++) await pause(700);
   return code;
 }
 
-/** The connection behind a code, as accept() takes it. */
-export async function collect(text) {
-  const { file, lock } = await place(tidy(text));
+async function find(file, lock) {
   let r;
-  try { r = await fetch(`${relay}/${file}/json?poll=1&since=all`, { cache: "no-store" }); } catch { throw new Trouble("The code could not be looked up. Check your connection and try again."); }
+  try { r = await ask(`${file}/json?poll=1&since=all`, { cache: "no-store" }); } catch { throw new Trouble("The code could not be looked up. Check your connection and try again."); }
   if (!r.ok) throw new Trouble("The code could not be looked up just now. Try again in a few minutes.");
   for (const line of (await r.text()).split("\n").filter(Boolean).reverse()) {
     try {
@@ -40,5 +52,12 @@ export async function collect(text) {
       return what;
     } catch { /* not ours */ }
   }
+  return null;
+}
+
+/** The connection behind a code, as accept() takes it. */
+export async function collect(text) {
+  const { file, lock } = await place(tidy(text)), what = await find(file, lock);
+  if (what) return what;
   throw new Trouble("Nothing was found with that code. Check it for a typing mistake. Codes stop working after 12 hours, so you may need a new one.");
 }
