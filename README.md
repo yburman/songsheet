@@ -36,6 +36,7 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 | Song sources (file now, licensed provider later) | `src/sources.js` | |
 | Looking songs up in the chord database | `src/songbook/book.js`, `match.js`, `public/songbook` | charts typed in by people, unverified |
 | Chords copied from other websites | `src/songbook/pasted.js` | as written on the site, unverified. The app never fetches those pages: browsers block it, and terms such as Ultimate Guitar's forbid it |
+| Copied chords on a song that was heard | `src/songbook/guide.js` | as written, unverified. Beat by beat, the lines and chords of the sheet are matched to the heard chords and words, in any key |
 | Lyrics over a database chart | `src/songbook/lay.js` | estimate |
 | Reading audio | `src/analysis/audio.js`, `cqt.js`, `fft.js` | signal processing |
 | Chords | `src/analysis/chords.js`, `public/models` | AI (lv-chordia) |

@@ -3,6 +3,8 @@
 // `offset` is the video's time when the song's own clock starts, and `lead` the same for a recording added to a song heard from a video.
 // `learned` tells what came from the person's other songs: { words?, chords?, lyrics? }, each { id, title, stamp }, or { off: true } when they
 // turned that down. `raw` then keeps what was heard before: { heard, chords, book } (see learn.js).
+// `guided` is there when the chords of a recording follow a chart that the person pasted: { text, up, sure, before } (see songbook/guide.js), where
+// `before` is what those chords and words replaced.
 // `model` wrote down the words. `passages` is the part of them that came from a prayer or the Bible, once that was looked for.
 // `lyricsFrom` names the website that the words were looked up on, when nobody typed them.
 // `looked` is there once that website had words for this song, whether they fitted or not.
@@ -16,6 +18,7 @@ import { findKey } from "./analysis/chords.js";
 import { buildSheet } from "./analysis/sheet.js";
 import { compare, parseChart } from "./songbook/match.js";
 import { layByHand } from "./songbook/lay.js";
+import { guide } from "./songbook/guide.js";
 import { layPasted } from "./songbook/pasted.js";
 
 export const LONGEST_LYRICS = 12000;
@@ -75,6 +78,26 @@ export function nameChords(chart, song, lists) {
   const chords = chart.chords.map((c) => { const w = named.get(c); return w && w.q !== "5" ? { ...c, q: w.q, bass: up(w.bass) } : c; });
   return { ...chart, chords, book: { agree: Math.round(found.agree * 100) / 100, title: song.title, artist: song.artist, sections: [] } };
 }
+
+const LATIN = /\p{Script=Latin}/gu, script = (text) => ((text.match(LATIN) ?? []).length > 0.5 * (text.match(/\p{L}/gu) ?? []).length ? "latin" : "other");
+/**
+ * A recording's chart with the chords from a sheet the person pasted (in the app's own form), on the beats where they are played, or null when they
+ * don't fit. It opens in the sheet's key. Words that were only heard give way to the sheet's; written lyrics stay.
+ */
+export function followSheet(chart, text) {
+  const now = chart.guided ? unfollow(chart) : chart, known = parseLyrics(now.lyrics), told = align(known, now.heard, now.duration);
+  const g = guide(text, { ...now, heard: known.length && told.timing !== "rough" ? told.lines.flatMap((l) => l.words) : now.heard });
+  if (!g) return null;
+  const { raw, learned, book, lyricsFrom, passages, ...rest } = now, { chords, heard, lyrics, key, view } = now, keep = known.length > 0 || !g.lyrics, own = keep || (heard.length > 0 && script(heard.map((w) => w.w).join(" ")) === script(g.lyrics));
+  const next = g.chords.map((c) => ({ ...c, start: round(c.start), end: round(c.end) })), shift = ((18 - g.up) % 12) - 6;
+  return {
+    ...rest, ...(keep && lyricsFrom && { lyricsFrom }), ...(own && passages !== undefined && { passages }), chords: next, key: findKey(next), heard: own ? heard : roundWords(g.heard), lyrics: keep ? lyrics : g.lyrics.slice(0, LONGEST_LYRICS),
+    learned: { off: true }, view: { ...view, capo: g.capo, shift, simple: false, swaps: [] },
+    guided: { text, up: -shift, sure: g.sure, before: { chords, heard, lyrics, key, view, ...(raw && { raw }), ...(learned && { learned }), ...(book && { book }), ...(lyricsFrom && { lyricsFrom }), ...(passages !== undefined && { passages }) } },
+  };
+}
+/** The chart as it was before it followed a sheet. */
+export function unfollow({ guided, learned: _, lyricsFrom: __, ...chart }) { return { ...chart, ...guided.before }; }
 
 /** Rows to show, and how well the words are timed: "words", "lines", "rough" or "none"; "hand" or "pasted" when nothing is timed. */
 export function layOut(chart) {

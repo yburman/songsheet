@@ -1,5 +1,5 @@
 // The song page: chords over lyrics, strumming, capo, key and playback.
-import { bookChart, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords } from "../chart.js";
+import { bookChart, followSheet, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords, unfollow } from "../chart.js";
 import { canSeparate } from "../analysis/index.js";
 import { findKey } from "../analysis/chords.js";
 import { isHebrew, rightPassages } from "../analysis/passages.js";
@@ -9,7 +9,7 @@ import { SITE } from "../data/lrclib.js";
 import { missing } from "../data/realwords.js";
 import { news as lessons } from "../data/spread.js";
 import { unlearn } from "../learn.js";
-import { canFlip, flip, LONGEST_PASTE, pastedChart, readPaste, siteName } from "../songbook/pasted.js";
+import { canFlip, flip, LONGEST_PASTE, pastedChart, readPaste, readSheet, siteName } from "../songbook/pasted.js";
 import { videoId } from "../sources.js";
 import { arrangeTab } from "../tab/arrange.js";
 import { BARS } from "../tab/write.js";
@@ -201,10 +201,28 @@ function drawOrigin() {
     if (chart.part) more.push(` Only the first ${clock(chart.duration)} of this song was heard. Add it again and keep listening to get the rest.`);
   }
   if (timed && book?.agree) kids.push(el("b", "", book.site ? `Heard by AI, checked against the chords from ${siteName(book.site)}.` : "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);
-  else if (timed) kids.push(el("b", "", "Heard by AI, so expect some mistakes."), book ? " The chord database has a chart under this name, but it doesn't fit your recording, so it wasn't used." : "");
+  else if (timed && chart.guided) {
+    const { up, sure } = chart.guided, off = Math.abs(up), far = `${off} half step${off > 1 ? "s" : ""} ${up > 0 ? "higher" : "lower"}`;
+    kids.push(el("b", "", "Chords from the chart you pasted, not checked."), " AI found when each one is played. Where your chart leaves something out, such as a solo, the chords are the ones it heard.");
+    if (!sure) kids.push(" The words in your chart don't match what was heard very well, so check that it is for this song.");
+    if (up) kids.push(` The recording is ${far} than your chart. `, view.shift === -up
+      ? button("inline", "Play in the recording's key", () => { change({ shift: 0, capo: 0 }); drawOrigin(); }) : button("inline", "Play in your chart's key", () => { change({ shift: -up, capo: readSheet(chart.guided.text).capo }); drawOrigin(); }));
+    kids.push(" ", button("inline", "Go back to the chords AI heard", () => { use(unfollow(chart)); }));
+  } else if (timed) kids.push(el("b", "", "Heard by AI, so expect some mistakes."), book ? " The chord database has a chart under this name, but it doesn't fit your recording, so it wasn't used." : "");
   const box = el("details", "", el("summary", "", kids.shift().textContent.replace(/\.$/, "")), el("p", "", ...kids, ...more));
   box.open = !!was;
   $("origin").replaceChildren(box);
+}
+
+/** Shows another version of the chart, with its own settings. */
+function use(next) {
+  const { sound } = view;
+  chart = next;
+  view = { capo: 0, shift: 0, simple: false, ...next.view, ...(sound && { sound }) };
+  loop = null;
+  head();
+  steadily(relay);
+  saveSoon();
 }
 
 /** Says what came from the person's other songs, and offers to go without it. */
@@ -577,6 +595,23 @@ function editBox() {
   openBox(el("h2", "", "Edit song"), f, remove, button("done", "Cancel", closeBox));
 }
 
+/** For chords that somebody wrote down: they are laid over the recording that is already here. */
+function betterChords() {
+  const text = field("Chords and lyrics", { value: chart.guided?.text ?? "", rows: 10, maxLength: LONGEST_PASTE, spellcheck: false, placeholder: "Copy the whole chart from the website and paste it here" }, "textarea");
+  text.input.dir = "auto";
+  const error = el("p", "error"), f = el("form", "stack", text.node, error, Object.assign(el("button", "primary", "Use these chords"), { type: "submit" }));
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    const { text: written } = readPaste(text.input.value);
+    if (!written) { error.textContent = "There are no chords in that text."; return; }
+    const next = followSheet({ ...chart, view: { ...view } }, written);
+    if (!next) { error.textContent = "These chords don't fit this recording, so nothing was changed. Check that the chart is for this song."; return; }
+    closeBox();
+    use(next);
+  };
+  openBox(el("h2", "", "Paste better chords"), el("p", "", "Found a chart you like better, on Ultimate Guitar or anywhere else? Paste it, and its chords follow your recording. You can go back at any time."), f, button("done", "Cancel", closeBox));
+}
+
 /** Everything that isn't needed while playing. */
 function optionsBox() {
   const row = (text, now, act) => { const b = button("", text, act); if (now) b.append(el("small", "", now)); return b; };
@@ -588,6 +623,7 @@ function optionsBox() {
     which.setAttribute("aria-label", "Chord detail");
     list.append(el("div", "line", "Chords", which), row("Capo", view.capo ? `Fret ${view.capo}` : "None", capoBox), row("Key", sounding(), keyBox));
   }
+  if (isTimed(chart) && chart.beats.length) list.append(row(chart.guided ? "Edit the pasted chords" : "Paste better chords", "", betterChords));
   const smaller = button("pill", "A−", () => resize(-1)), larger = button("pill", "A+", () => resize(1));
   smaller.setAttribute("aria-label", "Smaller text");
   larger.setAttribute("aria-label", "Larger text");
