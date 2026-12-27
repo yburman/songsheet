@@ -257,7 +257,27 @@ dialog .primary { width: 100%; } dialog .done { margin-top: .75rem; } #arriving 
   footer #source.need:not([hidden]) { display: flex; } .video #source { gap: .1rem .6rem; line-height: 1.3; } .video #source .pill { height: auto; min-height: 40px; white-space: normal; padding: .3rem .8rem; }
   .video:has(#source.need) #pulse, .video:has(#source.need) #track, .video:has(#source.need) .ctl { display: none; }
 }
-@media (max-width: 350px) { .video #count { display: none; } }
+/* Phones: the smallest video YouTube allows, in the corner, and while the chords are playing only the next chord and pause beside it. Pausing brings the rest back. */
+#away { display: none; }
+@media (max-width: 640px) {
+  footer #away:not([hidden]) { display: block; min-height: 40px; font-size: .875rem; line-height: 1.2; }
+  #player:not(.video) #away { width: 100%; order: -3; }
+  .video footer { background: var(--bg); gap: 0 .75rem; padding: 0 .75rem env(safe-area-inset-bottom) 0; }
+  .video footer #away { grid-row: 6; align-self: start; } .video:has(#source.need) #away { display: none !important; }
+  .video .controls { flex-wrap: nowrap; gap: 0; } .video #play { width: 64px; height: 64px; padding: 16px; order: 0; } .video .ctl { flex: 1 1 0; min-width: 0; padding: 0; font-size: .875rem; line-height: 1.1; }
+  .stage footer #away { display: none !important; } .video.stage .controls .ctl { min-width: 0; flex-basis: 30%; } .video.stage .controls { flex-wrap: wrap; } .video.stage #play { order: -1; margin: 0 calc(50% - 32px); }
+  #view-chords:not([hidden]) ~ footer #count { display: none; }
+  header { transition: translate .25s, visibility .25s; }
+  .playing #player:has(#view-chords:not([hidden])) header:not(:has(:focus-visible)) { translate: 0 -100%; visibility: hidden; }
+  .playing #show, .playing #origin { visibility: hidden; }
+  .playing #view-chords:not([hidden]) ~ footer :is(#track, .ctl, #away) { visibility: hidden; }
+  .playing .video:has(#view-chords:not([hidden])) footer { border-color: transparent; }
+  #player:not(.video):not(.stage) #view-chords:not([hidden]) ~ footer { justify-content: flex-start; }
+  .playing #player:not(.video) #view-chords:not([hidden]) ~ footer { justify-content: flex-start; gap: 0 1rem; }
+  .playing #player:not(.video) #view-chords:not([hidden]) ~ footer :is(#track, .ctl, #away) { display: none; }
+  .playing #player:not(.video) #view-chords:not([hidden]) ~ footer #pulse { order: 0; width: auto; margin: 0; }
+}
+@media (max-width: 350px) { .video #count { display: none; } .video .controls { flex-wrap: wrap; } .video #play { order: -1; width: 56px; height: 56px; margin: 0 calc(50% - 28px); } .video .ctl { flex-basis: 40%; height: 36px; } }
 @media (max-height: 480px) {
   .video footer { left: auto; top: 0; width: calc(224px + env(safe-area-inset-right)); display: flex; flex-direction: column; justify-content: center; gap: .25rem; padding: .5rem calc(.75rem + env(safe-area-inset-right)) .5rem .75rem; border-top: 0; border-left: 1px solid var(--line); }
   .video footer #video { width: 200px; flex: none; align-self: center; } .video #track, .video #count { display: none; } .video .controls { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin: 0; } .video .ctl { min-width: 2.75rem; }
@@ -265,6 +285,7 @@ dialog .primary { width: 100%; } dialog .done { margin-top: .75rem; } #arriving 
   #player.video { padding: 0 var(--side) 1rem 0; max-width: none; }
   .docked dialog { margin: auto var(--side) .5rem auto; width: min(34rem, 100% - var(--side) - 1rem); }
 }
+@media (max-height: 480px) { .playing #show, .playing #origin, .playing .video #view-chords:not([hidden]) ~ footer .ctl { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 @media (max-width: 340px) { .tools { gap: .25rem; } .pill { padding: 0 .55rem; } .switch button { padding: 0 .4rem; } }
 .picks, .shares { list-style: none; padding: 0; margin: 0 0 1rem; } .picks { max-height: 40dvh; overflow-y: auto; border-block: 1px solid var(--line); }

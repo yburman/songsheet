@@ -609,7 +609,7 @@ const seek = (t) => { player?.seek(Math.max(0, t + offset())); clockwork?.jump()
 const best = () => { const can = [audio && "file", song.youtube && "video", "silent"].filter(Boolean); return can.includes(view.sound) ? view.sound : can[0]; };
 let lining = false, stuck = 0; // whether the line-up buttons show, and the wait for a video that didn't start
 
-async function usePlayer(want) {
+async function usePlayer(want, start = 0) {
   const { id } = song, at = ++opened, events = { onChange: changed, onError: (m) => at === opened && note(m) };
   player?.close();
   player = null;
@@ -620,12 +620,14 @@ async function usePlayer(want) {
   glided = { t: 0, rest: 0 };
   lead = 0;
   dock(want === "video");
+  $("away").hidden = want === "file" || !song.youtube;
+  $("away").textContent = want === "video" ? "Hide video and sound" : "Show video";
   $("play").disabled = true;
   $("track").hidden = $("loop").hidden = $("pulse").hidden = !isTimed(chart);
   drawSource();
   let next;
   try {
-    next = want === "file" ? filePlayer(audio, events) : want === "video" ? await youtubePlayer(song.youtube, $("video"), events) : silentPlayer(chart.duration, events);
+    next = want === "file" ? filePlayer(audio, events) : want === "video" ? await youtubePlayer(song.youtube, $("video"), { ...events, start }) : silentPlayer(chart.duration, events);
   } catch (e) {
     if (at !== opened) return;
     await usePlayer(audio ? "file" : "silent");
@@ -641,6 +643,17 @@ async function usePlayer(want) {
   measure();
   tick();
 }
+
+/** YouTube's rules don't let a hidden video play on, so hiding it stops its sound. The page carries on from the same place without it. */
+$("away").onclick = async () => {
+  const { id } = song, t = now(), on = !player?.paused, want = mode === "video" ? "silent" : "video";
+  view.sound = want;
+  saveSoon();
+  await usePlayer(want, t + (chart.offset || 0));
+  if (song?.id !== id || mode !== "silent" || want !== "silent") return;
+  seek(t);
+  if (on) player.play();
+};
 
 function picker(label, use) {
   const pick = Object.assign(el("input"), { type: "file", accept: "audio/*,video/mp4" });
@@ -886,8 +899,10 @@ function frame() {
 function playing(on) {
   if (on && !wasPlaying) { preview.stop(); rejoin(); }
   if (!on) $("follow").hidden = true;
+  const was = wasPlaying;
   wasPlaying = on;
   document.body.classList.toggle("playing", on);
+  if (on !== was && song) measure();
   $("play").setAttribute("aria-label", on ? "Pause" : "Play");
 }
 function changed() {

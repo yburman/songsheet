@@ -26,12 +26,12 @@ function loadApi() {
 }
 
 /** YouTube's official player, shown in `holder` and left untouched. */
-export async function youtubePlayer(id, holder, { onChange, onError, controls = 1 }) {
+export async function youtubePlayer(id, holder, { onChange, onError, controls = 1, start = 0 }) {
   const YT = await loadApi(), spot = document.createElement("div");
   holder.replaceChildren(spot);
   const player = await new Promise((resolve, reject) => {
     const p = new YT.Player(spot, {
-      videoId: id, width: "100%", height: "100%", playerVars: { playsinline: 1, rel: 0, controls },
+      videoId: id, width: "100%", height: "100%", playerVars: { playsinline: 1, rel: 0, controls, ...(start >= 1 && { start: Math.floor(start) }) },
       events: {
         onReady: () => resolve(p), onStateChange: onChange,
         onError: ({ data }) => { const e = [101, 150].includes(data) ? "The owner of this video doesn't allow it to play on other sites." : "YouTube could not play this video."; reject(new Error(e)); onError(e); },
