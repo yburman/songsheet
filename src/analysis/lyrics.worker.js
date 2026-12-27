@@ -58,7 +58,7 @@ function toWords(chunks, audio, start, language) {
   const end = audio.length / RATE;
   return chunks
     .filter((c) => c.timestamp[0] !== null && c.timestamp[0] < end && !/^[\s[(♪*]/.test(c.text.trim() || " ") && !(language === "en" && /^u+m+\W*$/i.test(c.text.trim())))
-    .map((c) => ({ w: c.text.trim(), t: start + c.timestamp[0], e: start + Math.min(c.timestamp[1] ?? c.timestamp[0] + 0.4, end) }));
+    .map((c) => ({ w: c.text.trim().replace(/(\p{L})\1{3,}/gu, "$1$1$1"), t: start + c.timestamp[0], e: start + Math.min(c.timestamp[1] ?? c.timestamp[0] + 0.4, end) }));
 }
 
 async function languages(sound, progress) {

@@ -2,7 +2,7 @@
 import { bookChart, followSheet, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords, unfollow } from "../chart.js";
 import { canSeparate } from "../analysis/index.js";
 import { findKey } from "../analysis/chords.js";
-import { isHebrew, rightPassages } from "../analysis/passages.js";
+import { isHebrew, LOOKED, rightPassages } from "../analysis/passages.js";
 import * as library from "../data/library.js";
 import { fetchRecording, news as arrivals, waiting } from "../data/recordings.js";
 import { SITE } from "../data/lrclib.js";
@@ -84,11 +84,12 @@ async function lookForWords(mine) {
 
 /** Hebrew songs heard before the app knew the prayer book get their prayers and verses put right when they are opened. */
 async function lookForPassages(mine) {
-  if (chart.passages !== undefined || chart.learned?.words || !chart.heard.length || !isHebrew(chart.heard)) return;
+  // Songs without any prayer in them have nothing more to find.
+  if (chart.passages === 0 || (chart.passages !== undefined && chart.passagesBy === LOOKED) || chart.learned?.words || !chart.heard.length || !isHebrew(chart.heard)) return;
   try {
     const { words, found } = await rightPassages(chart.heard);
     if (mine !== song || chart.learned?.words) return;
-    chart.passages = found;
+    Object.assign(chart, { passages: found, passagesBy: LOOKED });
     if (found) { chart.heard = roundWords(words); steadily(relay); }
     saveSoon();
   } catch (e) { console.warn("texts", e); } // tried again next time

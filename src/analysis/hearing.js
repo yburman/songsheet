@@ -2,10 +2,11 @@
 import { Problem, RATE, SPEECH_RATE, forSpeech, quietest } from "./audio.js";
 import { ENOUGH, WINDOW, patch, slip, vote, worthAnother } from "./agree.js";
 import { beatPiece, joinBeats } from "./beatnet.js";
+import { hasChip, tryChip } from "./chip.js";
 import { FRAME, OUT, pieceAt, unsure } from "./chords.js";
 import { cut as cancelled, helper, pool, spare, stopped, strong } from "./helper.js";
 import { chordModel, musicFiles } from "./runtime.js";
-import { isHebrew, rightPassages } from "./passages.js";
+import { isHebrew, LOOKED, rightPassages } from "./passages.js";
 import { singAlong } from "./singalong.js";
 import { stretcher } from "./stretch.js";
 import { vocoder } from "./vocoder.js";
@@ -66,12 +67,35 @@ export function startHearing({ language, known = null, signal, whole = false }) 
     const model = await chordModel(await begun).catch(missing);
     await Promise.all(all.map((h) => h.ask("chords", { model })));
     if (signal?.aborted) throw stopped();
-    share = pool(all);
+    share = timed(pool(all));
     first = all[0];
     more();
+    if (whole && strong()) helpFromChip(files, model).catch((e) => { if (!signal?.aborted) console.warn("graphics chip", e); });
     return files;
   });
   crew.catch(() => {});
+
+  /** Keeps the first answer of each kind, to compare the graphics chip with. */
+  const trials = new Map();
+  function timed(share) {
+    const ask = async (job, input) => {
+      const tried = trials.has(job) || !["hear", "beats"].includes(job) ? null : {};
+      if (!tried) return share(job, input);
+      trials.set(job, new Promise((go) => { tried.go = go; }));
+      const { output, took } = await share(job, input, true);
+      tried.go({ job, input, output, took });
+      return output;
+    };
+    return Object.assign(ask, { join: share.join });
+  }
+  async function helpFromChip(files, model) {
+    if (!(await hasChip())) return;
+    const h = hire(() => new Worker(new URL("./chip.worker.js", import.meta.url), { type: "module" }));
+    await h.ask("load", files);
+    await h.ask("chords", { model });
+    const { jobs, helper: chip } = await tryChip(h, await Promise.all(["hear", "beats"].flatMap((job) => trials.get(job) ?? [])), first);
+    if (jobs.length && !music.over) share.join(chip, jobs); else h.stop();
+  }
 
   const frames = () => 1 + Math.floor(notes.length / HOP);
   function sendPiece(k, total) {
@@ -364,7 +388,7 @@ export function startHearing({ language, known = null, signal, whole = false }) 
       try { ({ words: said, found: passages } = await rightPassages(words)); } catch (e) { console.warn("texts", e); }
     }
     stop();
-    return { duration: y.length / RATE, ...heard, heard: said, wordsFailed, language, ...(model && { model }), ...(passages !== undefined && { passages }) };
+    return { duration: y.length / RATE, ...heard, heard: said, wordsFailed, language, ...(model && { model }), ...(passages !== undefined && { passages, passagesBy: LOOKED }) };
   }
 
   const never = cancelled(signal);

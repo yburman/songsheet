@@ -18,13 +18,18 @@ export function helper(worker) {
   };
 }
 
-/** Shares requests among several threads, first come first served. */
+/** Shares requests among several threads, first come first served. With `timed`, a request's answer is { output, took }. `join(h, jobs)` lets another one help with those jobs, before any other thread that is idle. */
 export function pool(helpers) {
-  const idle = [...helpers], queue = [];
-  return async (job, input) => {
-    const h = idle.pop() ?? (await new Promise((ok) => queue.push(ok)));
-    try { return await h.ask(job, input); } finally { const next = queue.shift(); if (next) next(h); else idle.push(h); }
+  const idle = [...helpers], queue = [], special = new Map(), able = (h, job) => special.get(h)?.includes(job) ?? true;
+  const free = (h) => { const k = queue.findIndex((q) => able(h, q.job)); if (k >= 0) queue.splice(k, 1)[0].go(h); else idle.push(h); };
+  const share = async (job, input, timed = false) => {
+    const k = idle.findLastIndex((h) => special.has(h) && able(h, job)), n = k >= 0 ? k : idle.findLastIndex((h) => able(h, job));
+    const h = n >= 0 ? idle.splice(n, 1)[0] : await new Promise((go) => queue.push({ job, go }));
+    const began = performance.now();
+    try { const output = await h.ask(job, input); return timed ? { output, took: performance.now() - began } : output; } finally { free(h); }
   };
+  share.join = (h, jobs) => { special.set(h, jobs); free(h); };
+  return share;
 }
 
 export const phone = () => navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);

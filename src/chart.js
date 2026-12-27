@@ -5,7 +5,8 @@
 // turned that down. `raw` then keeps what was heard before: { heard, chords, book } (see learn.js).
 // `guided` is there when the chords of a recording follow a chart that the person pasted: { text, up, sure, before } (see songbook/guide.js), where
 // `before` is what those chords and words replaced.
-// `model` wrote down the words. `passages` is the part of them that came from a prayer or the Bible, once that was looked for.
+// `model` wrote down the words. `passages` is the part of them that came from a prayer or the Bible, once that was looked for,
+// and `passagesBy` the version that did.
 // `lyricsFrom` names the website that the words were looked up on, when nobody typed them.
 // `looked` is there once that website had words for this song, whether they fitted or not.
 // `tab` is a guitar tab kept beside the chords: { source: "pasted" | "ai", text }. A song can have a tab and no chords at all.
