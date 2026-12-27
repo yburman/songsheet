@@ -15,7 +15,7 @@ export { startHearing } from "./hearing.js";
  * `known` promises the song's own words (see startHearing), and `onLength(seconds)` is called once, as soon as the length is known.
  */
 export async function analyze(blob, { language = "en", known, onLength = () => {}, onStep = () => {}, signal }) {
-  const cancelled = cut(signal), hearing = startHearing({ language, known, signal });
+  const cancelled = cut(signal), hearing = startHearing({ language, known, signal, whole: true });
   const work = async () => {
     onStep("Reading the audio", 0.01);
     const y = await decode(blob);

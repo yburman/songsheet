@@ -16,6 +16,7 @@ const BEHIND = 15; // seconds of work on the words that are worth waiting for
 const TUNED = 20; // seconds of sound for telling how the instruments are tuned
 const LONGEST_LINE = 26, MIXED_LINE = 14; // seconds of singing handed over at once, less when the song changes its language
 
+const PLAIN = 0.8; // how clearly every sample has to be in one language for the rest not to be asked about
 const SAMPLE = 25, SAMPLES = 4; // seconds, and how many of them, listened to for telling the language
 
 // A video played at double speed loses some of its sound. Words heard three ways, slowed down fully, not at all and partly,
@@ -42,9 +43,10 @@ function tape() {
 /**
  * `language` is a code, "auto" to find out from the singing, or null to skip the words. `known` may promise { lines: [{ t, text }], language? },
  * others? }, the song's own words with the time of each line, and other words with
- * the same name to try if those don't fit. They are followed through the song, and if they don't belong to it, it is listened to as usual.
+ * the same name to try if those don't fit. They are followed through the song, and if they don't belong to it, it is listened to as usual. `whole` says that all of
+ * the sound comes at once, as from a file, which leaves the whole device free for the work.
  */
-export function startHearing({ language, known = null, signal }) {
+export function startHearing({ language, known = null, signal, whole = false }) {
   const helpers = [], stop = () => helpers.forEach((h) => h.stop());
   signal?.addEventListener("abort", stop);
   const hire = (make) => { if (signal?.aborted) throw stopped(); const h = helper(make()); helpers.push(h); return h; };
@@ -59,7 +61,7 @@ export function startHearing({ language, known = null, signal }) {
   let begin; // called with the speed as soon as there is any sound
   const begun = new Promise((go) => { begin = go; }), missing = () => { throw new Problem("The chord model could not be downloaded. Check your connection and try again."); };
   const crew = musicFiles().catch(missing).then(async (files) => {
-    const all = Array.from({ length: spare(4) }, () => hire(() => new Worker(new URL("./music.worker.js", import.meta.url), { type: "module" })));
+    const all = Array.from({ length: spare(whole && strong() ? 8 : 4) }, () => hire(() => new Worker(new URL("./music.worker.js", import.meta.url), { type: "module" })));
     await Promise.all(all.map((h) => h.ask("load", files)));
     const model = await chordModel(await begun).catch(missing);
     await Promise.all(all.map((h) => h.ask("chords", { model })));
@@ -90,7 +92,9 @@ export function startHearing({ language, known = null, signal }) {
       const total = frames(), asked = [];
       // Earlier pieces are done or on their way. The last one may have to move back to fit.
       for (let k = sent; ; k++) { asked.push(sendPiece(k, total)); if (pieceAt(k, total).hi === total) break; }
-      return { total, all: [...music.asked, ...asked] };
+      const all = [...music.asked, ...asked];
+      Promise.all([...all, ...beats]).then(() => { music.over = true; }, () => {});
+      return { total, all };
     })());
   }
   const repairs = [];
@@ -162,6 +166,7 @@ export function startHearing({ language, known = null, signal }) {
   }
   /** Waits for enough of the song, then compares a few places in it, since an intro often has no singing. */
   async function findLanguage() {
+    let plain = false;
     const need = SAMPLE * SAMPLES * RATE;
     if (!over && y.length < need) await new Promise((go) => { told = go; });
     const size = SAMPLE * RATE, heard = [];
@@ -173,8 +178,10 @@ export function startHearing({ language, known = null, signal }) {
       }
       const usual = mostLikely(heard);
       if (heard.some((p) => languageHere(p, usual) !== usual)) longest = MIXED_LINE;
+      // These places were all over the song, not only in its first minutes, and every one was clearly in the same language.
+      plain = whole && heard.every((p) => p[usual] >= PLAIN);
       return usual;
-    } finally { if (!strong()) { teller.stop(); teller = null; } }
+    } finally { if (!strong() || plain) { teller.stop(); teller = null; } }
   }
   /* Words that are known already */
   let along = null, sung = null, ended = null; // the following, what came of it, and what waits for the sound to end
@@ -186,19 +193,27 @@ export function startHearing({ language, known = null, signal }) {
     const k = await known;
     if (!k) return null;
     if (!k.lines?.length) { if (language === "auto" && k.language) language = k.language; return null; }
-    const h = speechWorker(), asked = language, sing = (k) => singAlong(k.lines, {
+    const h = speechWorker(), asked = language, others = [];
+    // More readers for a file: at once where the processor has room beside the chords, and else when those are done.
+    const hireMore = (n) => { while (others.length < n) { const o = speechWorker(); o.ask("ready", {}).catch(() => {}); others.push(o); } };
+    const room = whole && strong() ? spare(7) - 4 : 0;
+    if (room > 1) hireMore(room - 1);
+    const sing = (k) => singAlong(k.lines, {
       ask: (job, input) => h.ask(job, input, { onProgress: (f) => { fetched = Math.min(f, 1); } }).then((r) => { fetched = 1; return r; }),
       sound: (from, to) => forSpeech(y.cut(Math.round(from * RATE), Math.round(to * RATE))),
       until: (t) => new Promise((go) => { waits.push({ t, go }); arrived(); }),
       language: language === "auto" ? k.language ?? null : language,
-      onWord: (t) => { wordsDone = t; },
+      onWord: (t) => { wordsDone = t; }, crew: () => {
+        if (whole && strong() && music.over) hireMore(spare(3) - 1);
+        return others.map((o) => (job, input) => o.ask(job, input));
+      },
     });
     try {
       // The first words may be of another song with the same name.
       for (const one of [k, ...(k.others ?? [])]) { const right = await sing(one); if (right) return right; }
       language = asked;
       return null;
-    } finally { h.stop(); }
+    } finally { for (const r of [h, ...others]) r.stop(); }
   }
   function listenInstead() {
     fetched = 0;

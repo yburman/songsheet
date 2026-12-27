@@ -15,7 +15,7 @@ export async function musicFiles() {
   return { engine, beats, filters: JSON.parse(new TextDecoder().decode(mel)) };
 }
 /** The chord network. One of them was taught with music played at double speed and slowed down again, which sounds a little different. */
-export const chordModel = (speed) => bytes(own(speed >= 1.75 ? "chords-fast-v1.onnx" : "chords-v1.onnx"));
+export const chordModel = (speed) => bytes(own(speed >= 1.75 ? "chords-fast-v1.onnx" : "chords-v2.onnx"));
 
 export function setUp(settings, engine) {
   settings.numThreads = 1; // threads would need page isolation, which GitHub Pages can't set

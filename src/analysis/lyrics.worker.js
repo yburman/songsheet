@@ -47,13 +47,10 @@ function small(progress) {
   const { name, revision, dtype, size } = MODELS["whisper-base"], how = { revision, progress_callback: counter(size, progress) };
   return (teller ??= Promise.all([WhisperForConditionalGeneration.from_pretrained(name, { ...how, dtype, device: "wasm" }), AutoProcessor.from_pretrained(name, how)]));
 }
-/** What it hears in a piece of sound. Without `audio` it is the piece from before. */
-async function reading(audio, progress) {
+/** The small Whisper as a reader of known words. */
+function reading(progress) {
   const { name, revision } = MODELS["whisper-base"];
-  along ??= Promise.all([small(progress), AutoTokenizer.from_pretrained(name, { revision })]).then(([[net, prepare], tokenizer]) => reader({ net, prepare, tokenizer, T: (type, data, dims) => new Tensor(type, data, dims) }));
-  const read = await along;
-  if (audio) last = await read.hear(audio);
-  return read;
+  return (along ??= Promise.all([small(progress), AutoTokenizer.from_pretrained(name, { revision })]).then(([[net, prepare], tokenizer]) => reader({ net, prepare, tokenizer, T: (type, data, dims) => new Tensor(type, data, dims) })));
 }
 
 /** The sung words of an answer, timed within the song. Notes such as "[music]" are left out. */
@@ -62,6 +59,14 @@ function toWords(chunks, audio, start, language) {
   return chunks
     .filter((c) => c.timestamp[0] !== null && c.timestamp[0] < end && !/^[\s[(♪*]/.test(c.text.trim() || " ") && !(language === "en" && /^u+m+\W*$/i.test(c.text.trim())))
     .map((c) => ({ w: c.text.trim(), t: start + c.timestamp[0], e: start + Math.min(c.timestamp[1] ?? c.timestamp[0] + 0.4, end) }));
+}
+
+async function languages(sound, progress) {
+  const [net] = await small(progress), { lang_to_id: ids, decoder_start_token_id: begin } = net.generation_config;
+  const { logits } = await net({ ...sound, decoder_input_ids: new Tensor("int64", [BigInt(begin)], [1, 1]) });
+  const scores = Object.keys(LANGUAGES).map((l) => [l, logits.data[ids[`<|${l}|>`]]]), top = Math.max(...scores.map((s) => s[1]));
+  const all = scores.reduce((n, s) => n + Math.exp(s[1] - top), 0);
+  return Object.fromEntries(scores.map(([l, s]) => [l, Math.exp(s - top) / all]));
 }
 
 const jobs = {
@@ -111,21 +116,27 @@ const jobs = {
   },
   /** How much a piece of sound is like each language we offer: { en: 0.9, … }. Uses the small Whisper. */
   async tell({ audio }, progress) {
-    const [net, prepare] = await small(progress), { input_features } = await prepare(audio), { lang_to_id: ids, decoder_start_token_id: begin } = net.generation_config;
-    const { logits } = await net({ input_features, decoder_input_ids: new Tensor("int64", [BigInt(begin)], [1, 1]) });
-    const scores = Object.keys(LANGUAGES).map((l) => [l, logits.data[ids[`<|${l}|>`]]]), top = Math.max(...scores.map((s) => s[1]));
-    const all = scores.reduce((n, s) => n + Math.exp(s[1] - top), 0);
-    return Object.fromEntries(scores.map(([l, s]) => [l, Math.exp(s - top) / all]));
+    const [, prepare] = await small(progress), { input_features } = await prepare(audio);
+    return languages({ input_features }, progress);
   },
-  language: async ({ audio }, progress) => mostLikely([await jobs.tell({ audio }, progress)]),
+  /** Gets the small Whisper ready for reading along. */
+  async ready(_, progress) { await reading(progress); },
+  /** The language of a piece of sound that is read along with next, so that it is only heard once. */
+  async language({ audio }, progress) {
+    const read = await reading(progress);
+    last = await read.hear(audio);
+    return mostLikely([await languages({ encoder_outputs: last }, progress)]);
+  },
   /** When known words are sung in a piece of sound, and how well they fit it, next to `other` words: { times, fit, other } (see singalong.js). */
   async follow({ audio, language, lines, seconds, other = null }, progress) {
-    const read = await reading(audio, progress), r = await read.follow(last, language, lines, seconds);
+    const read = await reading(progress);
+    if (audio) last = await read.hear(audio); // without, it is the piece from before
+    const r = await read.follow(last, language, lines, seconds);
     return r && { ...r, other: other && (await read.fit(last, language, other)) };
   },
   /** How well each of several texts fits the piece of sound from before. */
   async fits({ texts }, progress) {
-    const read = await reading(null, progress), out = [];
+    const read = await reading(progress), out = [];
     for (const { text, language } of texts) out.push(await read.fit(last, language, text));
     return out;
   },
