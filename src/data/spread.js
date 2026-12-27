@@ -1,6 +1,7 @@
 // Passes on what was learned: when a song is added or its words change, the songs already saved are looked at again.
 // All of it happens on this device, with the person's own songs. Nothing is sent anywhere.
 import { helper } from "../analysis/helper.js";
+import { roundWords } from "../chart.js";
 import { improve, stateAmong } from "../learn.js";
 import * as library from "./library.js";
 
@@ -18,6 +19,14 @@ async function withWorker(use) {
 /** A song about to be saved, with what the saved ones teach it. */
 export async function taught(song) {
   try { return (await withWorker(async (r) => improve(song, await library.list(), r))) ?? song; } catch (e) { console.warn("learning", e); return song; }
+}
+
+/** A chart whose heard words are written the way a text from `site` has them, wherever the two sound alike. The rest stays as heard. */
+export async function withText(chart, text, site) {
+  try {
+    const r = chart.heard.length ? await withWorker((recognize) => recognize(chart.heard, [{ id: site, text, trust: 3, kin: true }])) : null;
+    return r ? { ...chart, heard: roundWords(r.words), lyricsFrom: site } : chart;
+  } catch (e) { console.warn("looked up words", e); return chart; }
 }
 
 let running = false, again = false, due = 0;

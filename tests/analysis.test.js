@@ -194,6 +194,8 @@ test("the language comes from the letters of a title, or else from most of the s
   assert.equal(languageOf("שערי שמים"), "he");
   assert.equal(languageOf("Sharei Shamayim"), null);
   assert.equal(mostLikely([{ ru: 0.5, he: 0.2 }, { he: 0.9 }, { he: 0.6, ar: 0.4 }]), "he");
+  assert.equal(mostLikely([{ en: 0.99 }, { en: 0.9 }, { he: 0.6, en: 0.4 }, { en: 0.5 }]), "he"); // a spoken introduction and noisy pieces
+  assert.equal(mostLikely([{ en: 0.79, ko: 0.19 }, { en: 0.98 }, { en: 0.83, ko: 0.16 }, { en: 0.51, ko: 0.12, ru: 0.15 }]), "en");
 });
 test("a stuck model's repeats are dropped, sung repeats are kept", () => {
   assert.equal(unstick(said(Array(40).fill("na").join(" "), 0, 0.02)).length < 20, true);

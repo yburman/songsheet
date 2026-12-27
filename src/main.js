@@ -1,11 +1,13 @@
 // The first page: adding a song, the library, and moving between pages.
 import { analyze, canSeparate, Problem } from "./analysis/index.js";
+import { parseLyrics } from "./analysis/lyrics.js";
 import { languageOf } from "./analysis/words.js";
-import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, tabChart } from "./chart.js";
+import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, retime, tabChart } from "./chart.js";
 import * as library from "./data/library.js";
+import { SITE, lookUp } from "./data/lrclib.js";
 import { removed } from "./data/online.js";
 import * as recordings from "./data/recordings.js";
-import { startLearning, taught } from "./data/spread.js";
+import { startLearning, taught, withText } from "./data/spread.js";
 import { kin, trust } from "./learn.js";
 import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
@@ -161,7 +163,7 @@ function setFile(file) {
   picked.file = file;
   $("file-name").textContent = file.name;
   $("drop").classList.add("full");
-  $("sung").hidden = false;
+  $("sung").hidden = $("look-line").hidden = false;
   if (!videoId($("link").value)) suggest(names(file.name.replace(/\.[^.]+$/, "")));
   fail("");
   offerExisting(file);
@@ -232,12 +234,18 @@ function offerListening(id) {
   $("listen-now").hidden = $("fast-line").hidden = !can;
   $("listen-help").textContent = can ? "Plays the video here and works out the chords, words, rhythm and tab while it runs. The song opens by itself when it's finished. Choose Share when your browser asks. The sound is not kept."
     : "To have AI listen to a video, open this page in Chrome or Edge on a computer.";
-  $("sung").hidden = !can && !picked.file;
+  $("sung").hidden = $("look-line").hidden = !can && !picked.file;
 }
 $("listen-now").onclick = () => { fail(""); picked.shared = shareTab(); picked.shared.catch(() => {}); form.requestSubmit(); };
 
+const LOOK = "lyricord-look-up";
+function readLook() { try { $("look-up").checked = localStorage.getItem(LOOK) === "yes"; } catch { /* no storage: it stays off */ } }
+$("look-up").onchange = () => { try { localStorage.setItem(LOOK, $("look-up").checked ? "yes" : "no"); } catch { /* it just won't be remembered */ } };
+readLook();
+
 function clearForm() {
   form.reset();
+  readLook();
   Object.assign(picked, { file: null, auto: { title: "", artist: "" }, found: [], replaces: null });
   $("file-name").textContent = FILE_HINT;
   $("link-help").textContent = "";
@@ -246,7 +254,7 @@ function clearForm() {
   offerListening(null);
   clearSearch();
   $("search").hidden = false;
-  $("sung").hidden = true;
+  $("sung").hidden = $("look-line").hidden = true;
   $("own-tab").open = $("copied").open = false;
   $("page-steps").hidden = true;
   $("page-found").textContent = "";
@@ -329,17 +337,26 @@ form.onsubmit = async (e) => {
     // A song that was heard before is in the same language, so there is no need to find that out again.
     const before = async () => (await library.list().catch(() => [])).find((s) => kin(s, about) && s.chart.language && trust(s.chart) > 1)?.chart.language;
     const asked = $("language").value, language = (asked === "auto" && (languageOf(`${title} ${artist}`) ?? languageOf(lyrics, 0.5) ?? (await before()))) || asked || null, onStep = (step, f) => { $("step").textContent = step; $("bar").value = f; };
-    let video = null;
+    // Words that are known are followed through the song instead of written down by ear, which is quicker and makes no mistakes.
+    const stamped = parseLyrics(lyrics), said = (text) => languageOf(text, 0.5);
+    let video = null, tellLength, looked = null;
+    const length = new Promise((go) => { tellLength = go; });
+    const known = !language ? null : stamped.length && stamped[0].t !== null ? Promise.resolve({ lines: stamped, language: said(lyrics) })
+      : lyrics.trim() || !$("look-up").checked ? null
+        : length.then((duration) => lookUp({ title, artist, duration }, mine.signal)).then((f) => { looked = f; return f && { lines: f.timed ? parseLyrics(f.text) : null, language: said(f.text) }; });
     if (shared) {
       $("watch").hidden = false;
-      video = await listen(await shared, youtube, $("watch-screen"), { speed: $("fast").checked ? 2 : 1, language, chordsOnly: !language && !lyrics.trim(), signal: mine.signal, onHeard, onAgain, ready: (finish) => { $("enough").onclick = finish; } });
+      slower = false;
+      video = await listen(await shared, youtube, $("watch-screen"), { speed: $("fast").checked ? 2 : 1, language, chordsOnly: !language && !lyrics.trim(), known, onLength: tellLength, signal: mine.signal, onHeard, onAgain, onSlower: () => { slower = true; }, ready: (finish) => { $("enough").onclick = finish; } });
       $("watch").hidden = $("ready").hidden = true;
       document.title = "Working out the song…";
     }
     awake = await navigator.wakeLock?.request("screen").catch(() => null);
-    const heard = video ? await video.hearing.finish(onStep) : await analyze(await sources.file.getAudio(added), { language, signal: mine.signal, onStep });
+    const heard = video ? retime(await video.hearing.finish(onStep), video.slid) : await analyze(await sources.file.getAudio(added), { language, known, onLength: tellLength, signal: mine.signal, onStep });
     if (mine.signal.aborted) return;
-    let chart = makeChart(heard, lyrics);
+    let chart = makeChart(heard, lyrics.trim() ? lyrics : heard.known);
+    if (looked && heard.known) chart.lyricsFrom = SITE;
+    else if (looked) chart = await withText(chart, looked.text.replace(/\[[^\]]*\]/g, ""), SITE);
     const same = match ?? (refused ? null : found.find((s) => s.sure));
     if (pasted) chart = checkAgainst(chart, { title, artist }, [pasted.chords]);
     else if (same) {
@@ -372,10 +389,11 @@ form.onsubmit = async (e) => {
     busy(false);
   }
 };
+let slower = false; // whether the song had to be started over at normal speed
 /** While a video plays: how far it is, the chords so far, and word when only the lyrics are still coming. */
 function onHeard({ seconds, length, chords, enough, waiting }) {
   $("bar").value = length ? seconds / length : 0;
-  $("step").textContent = waiting ? "Waiting for the video to play" : `Heard ${clock(seconds)}${length ? ` of ${clock(length)}` : ""}`;
+  $("step").textContent = waiting ? "Waiting for the video to play" : `Heard ${clock(seconds)}${length ? ` of ${clock(length)}` : ""}${slower ? ". Double speed blurs this song's chords, so it plays at normal speed" : ""}`;
   document.title = waiting ? "Waiting for the video" : `Listening ${clock(seconds)}`; // seen from other tabs
   $("so-far").textContent = chords.map((c) => chordName(c)).join("  ");
   $("ready").hidden = !enough;
@@ -383,8 +401,8 @@ function onHeard({ seconds, length, chords, enough, waiting }) {
 /** The song has ended, and its doubtful lines are played once more. */
 function onAgain({ nth, count }) {
   $("bar").value = count ? (nth - 0.5) / count : 1;
-  $("step").textContent = count ? `Hearing ${count === 1 ? "one unclear part" : `unclear part ${nth} of ${count}`} again at normal speed` : "Checking for words it wasn't sure of";
-  document.title = "Checking the words…";
+  $("step").textContent = count ? `Hearing ${count === 1 ? "one unclear part" : `unclear part ${nth} of ${count}`} again at normal speed` : "Checking for parts it wasn't sure of";
+  document.title = "Checking the song…";
   $("ready").hidden = true;
 }
 $("cancel").onclick = () => work?.abort();

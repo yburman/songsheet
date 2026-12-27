@@ -1,12 +1,13 @@
 // Hears a video while it plays in this tab, through the browser's own tab sharing. Nothing is downloaded from YouTube,
 // and the sound is thrown away once the chords are worked out.
 import { LONGEST, Problem, RATE } from "../analysis/audio.js";
+import { SPAN, shiftAt } from "../analysis/drift.js";
 import { heardEnough } from "../analysis/enough.js";
 import { startHearing } from "../analysis/index.js";
 import { youtubePlayer } from "./players.js";
 import tap from "./tap.worklet.js?url";
 
-const EXTRA = 0.7; // seconds heard before and after a stretch that is played again
+const EXTRA = 1.2; // seconds heard before and after a stretch that is played again
 const LEAST = 20, FULL = 44100, HOLD = 1000; // seconds, samples a second, and ms that sound waits to be sure the video was really moving
 /** Only Chrome, Edge and their relatives on a computer can share a tab's sound. */
 export const canListen = () => !!navigator.mediaDevices?.getDisplayMedia && !!window.MediaRecorder && navigator.userAgentData?.mobile === false && navigator.userAgentData.brands.some((b) => b.brand === "Chromium");
@@ -48,21 +49,24 @@ function joined(parts) {
 /**
  * Plays the video from the start, faster than normal if `speed` says so, and works the song out while it plays.
  * `onHeard({ seconds, length, chords, enough, waiting })` reports what is known so far. `ready(finish)` hands over a way to stop early.
- * Resolves to { hearing, offset, part, sound }: the analysis to finish, the video's time at the start of what was heard,
+ * Resolves to { hearing, offset, slid, part, sound }: the analysis to finish, the video's time at the start of what was heard, a function that
+ * puts a time in the sound right when the video stalled on the way (see `retime` in chart.js),
  * whether the song was cut short, and the sound itself for finding the guitar.
- * It stops by itself at the end of the video. When that played at double speed, the few lines the app is unsure of are then played once
- * more at normal speed: `onAgain({ nth, count, waiting })` tells how far that is. With `chordsOnly` there are no words to miss, so it stops once the chords bring nothing new.
+ * `known` promises the song's own words (see startHearing), and `onLength(seconds)` tells how long the video is.
+ * It stops by itself at the end of the video. When that played at double speed, the few parts the app is unsure of are then played once
+ * more at normal speed: `onAgain({ nth, count, waiting })` tells how far that is. A song whose chords
+ * get lost at double speed is started over at normal speed, after a call of `onSlower()`. With `chordsOnly` there are no words to miss, so it stops once the chords bring nothing new.
  */
-export async function listen(stream, id, holder, { speed, language, chordsOnly, onHeard, onAgain, signal, ready }) {
-  const context = new AudioContext({ sampleRate: FULL }), hearing = startHearing({ language, signal });
-  let player = null, timer = 0, finished = false;
+export async function listen(stream, id, holder, { speed, language, known, chordsOnly, onLength, onHeard, onAgain, onSlower, signal, ready }) {
+  const context = new AudioContext({ sampleRate: FULL });
+  let hearing = startHearing({ language, known, signal }), player = null, timer = 0, finished = false;
   try {
     await context.audioWorklet.addModule(tap);
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
     const node = new AudioWorkletNode(context, "tap", { numberOfOutputs: 0 });
     context.createMediaStreamSource(new MediaStream(stream.getAudioTracks())).connect(node);
     await context.resume();
-    const result = await new Promise((resolve, reject) => {
+    const play = (speed) => new Promise((resolve, reject) => {
       signal.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError")));
       const onError = (m) => reject(new Problem(m));
       youtubePlayer(id, holder, { onChange: () => {}, onError, controls: 0 }).then((p) => {
@@ -70,8 +74,9 @@ export async function listen(stream, id, holder, { speed, language, chordsOnly, 
         player = p;
         const left = [], right = [], halve = halver(), asked = performance.now();
         let waiting = [], rate = null, taken = 0, offset = -Infinity, last = p.time, moved = -Infinity, moves = [], closing = false;
+        const drift = []; // the same difference as `offset`, for every 10 s of the song
         let again = null; // the stretch being played once more: { from, start, pieces, length, need, asked, done }
-        let known = { chords: [], enough: false }, looking = false, looked = 0, ticked = 0;
+        let sofar = { chords: [], enough: false }, looking = false, looked = 0, ticked = 0;
         const seconds = () => (taken / FULL) * (rate ?? 1);
         const keep = (l, r) => {
           // The player settles on its speed once it plays, and may not offer the one we asked for.
@@ -88,7 +93,7 @@ export async function listen(stream, id, holder, { speed, language, chordsOnly, 
         const playAgain = async (stretches) => {
           for (const [i, s] of stretches.entries()) {
             if (stopped) return;
-            const from = Math.max(0, s.from + offset - EXTRA), need = s.to + offset + EXTRA - from, slim = halver();
+            const shift = shiftAt(drift, s.from) ?? offset, from = Math.max(0, s.from + shift - EXTRA), need = s.to + shift + EXTRA - from, slim = halver();
             const tell = setInterval(() => onAgain({ nth: i + 1, count: stretches.length }), 250);
             p.rate(1);
             p.seek(from);
@@ -96,8 +101,17 @@ export async function listen(stream, id, holder, { speed, language, chordsOnly, 
             const got = await new Promise((done) => { again = { from, need, pieces: [], length: 0, start: null, done }; setTimeout(done, 1000 * (need + 12)); });
             clearInterval(tell);
             again = null;
-            if (got && !stopped) hearing.correct(s, slim(joined(got.pieces)), got.start - offset);
+            if (got && !stopped) lates.push(hearing.correct(s, slim(joined(got.pieces)), got.start - shift));
           }
+        };
+        const lates = [];
+        /**
+         * Sound reaches us a moment after the player's clock, and that moment holds `rate` times as much song when it plays fast. So a part
+         * played again at normal speed seems to come (rate - 1) such moments late, which tells how long they are.
+         */
+        const inTime = () => {
+          const late = lates.sort((a, b) => a - b)[lates.length >> 1] ?? 0;
+          return rate > 1 && late > 0 && late < 0.4 ? offset - (late * rate) / (rate - 1) : offset;
         };
         let stopped = false; // no more sound will come
         const finish = async () => {
@@ -106,13 +120,14 @@ export async function listen(stream, id, holder, { speed, language, chordsOnly, 
           waiting = [];
           if (seconds() < LEAST) return reject(new Problem("Too little of the video was heard. Let it play for at least 20 seconds."));
           closing = true;
+          onLength(p.length || seconds()); // nobody should wait for a length that never came
           const part = !p.ended && p.length - p.time > 15;
           p.pause();
           if (!part && !stopped) {
             onAgain({ nth: 0, count: 0 });
             try { await playAgain(await hearing.doubtful()); } catch (e) { console.warn("playing again", e); }
           }
-          resolve({ hearing, offset: Math.round(offset * 100) / 100, part, sound: { left: joined(left), right: joined(right), speed: rate } });
+          resolve({ hearing, offset: Math.round(inTime() * 100) / 100, slid: (t) => t + (shiftAt(drift, t) ?? offset) - offset, part, sound: { left: joined(left), right: joined(right), speed: rate } });
         };
         node.port.onmessage = ({ data: [l, r] }) => { if (again) return keepAgain(l, r); if (closing) return; waiting.push({ at: performance.now(), l, r }); tick(); };
         ready(finish);
@@ -135,6 +150,7 @@ export async function listen(stream, id, holder, { speed, language, chordsOnly, 
         // Browsers slow the timers of a tab that isn't in front, but not the sound arriving, so both keep this going.
         const tick = () => {
           const t = p.time, at = performance.now();
+          if (t > 0 && p.length) onLength(p.length); // only the first time counts. An advert has a length too, but the player doesn't tell it.
           if (closing || at - ticked < 40) return;
           ticked = at;
           if (t !== last) { moved = at; last = t; moves.push(at); while (moves[0] < at - 3000) moves.shift(); p.speed !== speed && !taken && p.rate(speed); }
@@ -144,22 +160,36 @@ export async function listen(stream, id, holder, { speed, language, chordsOnly, 
             if (live(w)) keep(w.l, w.r);
           }
           // The player reports its time a little late, never early, so the largest difference is the closest.
-          if (running && taken && seconds() < 20) offset = Math.max(offset, t - seconds() - (waiting.reduce((n, w) => n + w.l.length, 0) / FULL) * rate);
+          if (running && taken) {
+            const ahead = t - seconds() - (waiting.reduce((n, w) => n + w.l.length, 0) / FULL) * rate, k = Math.floor(seconds() / SPAN);
+            drift[k] = Math.max(drift[k] ?? -Infinity, ahead);
+            if (seconds() < 20) offset = Math.max(offset, ahead);
+          }
           // Some videos stop on their last frame without saying that they ended.
           const over = p.ended || (taken && p.length && p.length - t < 1 && at - moved > 3000);
-          if (over || seconds() > LONGEST - 5 || (chordsOnly && known.enough)) return finish();
+          if (hearing.lost && !over) { closing = true; return resolve(null); }
+          if (over || seconds() > LONGEST - 5 || (chordsOnly && sofar.enough)) return finish();
           if (!taken && at - asked > 90_000) return reject(new Problem("The video didn't start playing. Reload the page and try again."));
           if (!looking && at - looked > 3000) {
             looking = true;
-            hearing.sketch().then((s) => { if (s) known = { enough: known.enough, ...heardEnough(s.chords, s.upTo) }; }).catch(() => {}).finally(() => { looking = false; looked = performance.now(); });
+            hearing.sketch().then((s) => { if (s) sofar = { enough: sofar.enough, ...heardEnough(s.chords, s.upTo) }; }).catch(() => {}).finally(() => { looking = false; looked = performance.now(); });
           }
-          onHeard({ ...known, seconds: seconds(), length: p.length, waiting: !running });
+          onHeard({ ...sofar, seconds: seconds(), length: p.length, waiting: !running });
         };
         p.rate(speed);
         p.play();
         timer = setInterval(tick, 50);
       }, (e) => onError(e.message));
     });
+    let result = await play(speed);
+    if (!result) { // this song's chords don't survive being played fast
+      clearInterval(timer);
+      hearing.stop();
+      player.close();
+      hearing = startHearing({ language, known, signal });
+      onSlower();
+      result = await play(1);
+    }
     finished = true;
     return result;
   } finally {

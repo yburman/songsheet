@@ -7,21 +7,26 @@ import { hearBeats } from "./beatnet.js";
 import { countBeats } from "./beats.js";
 import { strumming } from "./strumming.js";
 
-let chords = null, beats = null, bands = null;
+let chords = null, plain = null, beats = null, bands = null;
 
 const jobs = {
-  async load({ engine, model, beats: beatModel, filters }) {
+  async load({ engine, beats: beatModel, filters }) {
     setUp(ort.env.wasm, engine);
-    chords = await ort.InferenceSession.create(model);
     beats = await ort.InferenceSession.create(beatModel);
     bands = filters;
     return [true];
   },
+  /** The chord network for the song, or the `plain` one for parts of it that are heard again at normal speed. */
+  async chords({ model, plain: again }) {
+    const net = await ort.InferenceSession.create(model);
+    if (again) plain = net; else chords = net;
+    return [true];
+  },
   tune: ({ y, sr }) => [estimateTuning(y, sr)],
   /** Chord probabilities for one piece. `y` starts `skip` frames early, so the first notes are not cut off. */
-  async hear({ y, sr, tuning, skip, frames }) {
+  async hear({ y, sr, tuning, skip, frames, plain: again }) {
     const cqt = spectrogram(y, sr, tuning).data.slice(skip * BINS, (skip + frames) * BINS);
-    const { probs } = await chords.run({ cqt: new ort.Tensor("float32", cqt, [1, frames, BINS]) });
+    const { probs } = await (again ? plain : chords).run({ cqt: new ort.Tensor("float32", cqt, [1, frames, BINS]) });
     return [probs.data];
   },
   /** The chords so far, without timing. */

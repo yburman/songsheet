@@ -170,6 +170,7 @@ function drawOrigin() {
     }
   } else {
     if (chart.passages) more.push(" Some of the words were recognized as a prayer or a Bible passage, so they were written from the text.");
+    if (chart.lyricsFrom) more.push(chart.lyrics.trim() ? ` The words come from ${chart.lyricsFrom}, where people write lyrics down, and AI found when each one is sung.` : ` Words that sounded like the lyrics on ${chart.lyricsFrom} were written from there.`);
     if (chart.model === "cohere") more.push(" This browser could not run the strongest lyrics model, so a smaller one wrote down the words and may have made more mistakes. The strongest one needs Chrome or Edge on a computer with a recent graphics chip.");
     if (chart.part) more.push(` Only the first ${clock(chart.duration)} of this song was heard. Add it again and keep listening to get the rest.`);
   }
@@ -527,6 +528,7 @@ function editBox() {
     Object.assign(song, { title: title.input.value.trim() || song.title, artist: artist.input.value.trim(), youtube });
     if (!sheet) {
       if (chart.learned?.lyrics && words.input.value !== chart.lyrics) { const { lyrics: _, ...rest } = chart.learned; chart.learned = words.input.value.trim() ? rest : { off: true }; } // theirs now
+      if (words.input.value !== chart.lyrics) delete chart.lyricsFrom;
       chart.lyrics = words.input.value;
     } else if (copied !== sheet) rewrite(copied);
     if (moved) { chart.offset = 0; delete view.sound; usePlayer(best()); }

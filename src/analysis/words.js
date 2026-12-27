@@ -23,12 +23,18 @@ export function languageOf(text, share = 0) {
   return null; // Arabic and Cyrillic letters are shared by several languages
 }
 
-/** Adds up what several pieces of a song sounded like: [{ en: 0.9, he: 0.05, … }] to one language. */
+const FALLBACK = "en", SHARE = 0.2, RARE = { he: 0.1 }; // see mostLikely
+/**
+ * Adds up what several pieces of a song sounded like: [{ en: 0.9, he: 0.05, … }] to one language. The model says English when it is unsure, as
+ * with an instrument, a noisy piece or an introduction that is spoken in English, but it hardly ever takes English for something else. So another
+ * language wins as soon as a fair share of the song sounds like it. Of Hebrew, which it was taught little of, less is enough.
+ */
 export function mostLikely(pieces) {
-  let best = "en", top = -Infinity;
+  let best = FALLBACK, top = 1;
   for (const l of Object.keys(LANGUAGES)) {
-    const score = pieces.reduce((s, p) => s + Math.log((p[l] ?? 0) + 0.02), 0); // one odd piece can't decide alone
-    if (score > top) { top = score; best = l; }
+    if (l === FALLBACK) continue;
+    const share = pieces.reduce((s, p) => s + (p[l] ?? 0), 0) / Math.max(1, pieces.length) / (RARE[l] ?? SHARE);
+    if (share >= top) { top = share; best = l; }
   }
   return best;
 }

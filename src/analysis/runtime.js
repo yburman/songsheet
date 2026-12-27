@@ -11,9 +11,11 @@ async function bytes(url) {
 }
 /** Fetched once and handed to every worker, so they don't all download the same files. */
 export async function musicFiles() {
-  const [engine, model, beats, mel] = await Promise.all([bytes(wasm), bytes(own("chords-v1.onnx")), bytes(own("beats-v1.onnx")), bytes(own("beats-mel.json"))]);
-  return { engine, model, beats, filters: JSON.parse(new TextDecoder().decode(mel)) };
+  const [engine, beats, mel] = await Promise.all([bytes(wasm), bytes(own("beats-v1.onnx")), bytes(own("beats-mel.json"))]);
+  return { engine, beats, filters: JSON.parse(new TextDecoder().decode(mel)) };
 }
+/** The chord network. One of them was taught with music played at double speed and slowed down again, which sounds a little different. */
+export const chordModel = (speed) => bytes(own(speed >= 1.75 ? "chords-fast-v1.onnx" : "chords-v1.onnx"));
 
 export function setUp(settings, engine) {
   settings.numThreads = 1; // threads would need page isolation, which GitHub Pages can't set

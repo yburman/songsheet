@@ -4,6 +4,7 @@
 // `learned` tells what came from the person's other songs: { words?, chords?, lyrics? }, each { id, title, stamp }, or { off: true } when they
 // turned that down. `raw` then keeps what was heard before: { heard, chords, book } (see learn.js).
 // `model` wrote down the words. `passages` is the part of them that came from a prayer or the Bible, once that was looked for.
+// `lyricsFrom` names the website that the words were looked up on, when nobody typed them.
 // `tab` is a guitar tab kept beside the chords: { source: "pasted" | "ai", text }. A song can have a tab and no chords at all.
 // `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
 // `checked` tells whether the database chart's key matches the real recording's, the only sign that it belongs to the song.
@@ -22,7 +23,13 @@ const to = (step) => (x) => Math.round(x * step) / step, round = to(100), word =
 
 export const roundWords = (words) => words.map((w) => ({ w: w.w, t: word(w.t), e: round(word(w.t) + length(w.e - w.t)) }));
 
-export function makeChart(heard, lyrics = "") {
+/** What was heard, with every time put through `slid`, for a video that stalled now and then while it played. */
+export function retime(heard, slid) {
+  const words = (list) => list.map((w) => ({ ...w, t: slid(w.t), e: slid(w.e) }));
+  return { ...heard, duration: slid(heard.duration), beats: heard.beats.map(slid), chords: heard.chords.map((c) => ({ ...c, start: slid(c.start), end: slid(c.end) })), heard: words(heard.heard) };
+}
+
+export function makeChart({ known: _, ...heard }, lyrics = "") {
   return {
     ...heard, duration: round(heard.duration), bpm: round(heard.bpm), beats: heard.beats.map(round),
     chords: heard.chords.map((c) => ({ ...c, start: round(c.start), end: round(c.end) })),

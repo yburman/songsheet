@@ -43,8 +43,8 @@ export function vote(hearings) {
   return { words, doubts };
 }
 
-const WINDOW = 10; // seconds
-const ENOUGH = 4; // doubt in a stretch that makes it worth the wait. One hearing of three disagreeing about a word adds a third.
+export const WINDOW = 10; // seconds
+export const ENOUGH = 4; // doubt in a stretch that makes it worth the wait. One hearing of three disagreeing about a word adds a third.
 /** The stretches most worth hearing again: [{ from, to }] in order, each at least 10 s, at most `share` of the song together. A clear song has none. */
 export function worthAnother(doubts, duration, share) {
   const n = Math.floor(duration), much = new Float64Array(n), taken = new Uint8Array(n);

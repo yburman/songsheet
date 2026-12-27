@@ -12,12 +12,15 @@ export { startHearing } from "./hearing.js";
 /**
  * Returns { duration, bpm, beats, meter, phase, chords, key, strum, heard, wordsFailed }.
  * `language` is a code such as "en", or null to skip the words. `signal` stops the work; `onStep(name, fraction)` reports progress.
+ * `known` promises the song's own words (see startHearing), and `onLength(seconds)` is called once, as soon as the length is known.
  */
-export async function analyze(blob, { language = "en", onStep = () => {}, signal }) {
-  const cancelled = cut(signal), hearing = startHearing({ language, signal });
+export async function analyze(blob, { language = "en", known, onLength = () => {}, onStep = () => {}, signal }) {
+  const cancelled = cut(signal), hearing = startHearing({ language, known, signal });
   const work = async () => {
     onStep("Reading the audio", 0.01);
-    hearing.add(await decode(blob));
+    const y = await decode(blob);
+    onLength(y.length / RATE);
+    hearing.add(y);
     return hearing.finish(onStep);
   };
   try { return await Promise.race([work(), cancelled]); } finally { hearing.stop(); }

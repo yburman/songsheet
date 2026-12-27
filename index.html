@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com; font-src 'self'; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com https://api.github.com https://ntfy.sh https://www.googleapis.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com; font-src 'self'; media-src blob:; manifest-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://www.youtube.com https://api.github.com https://ntfy.sh https://lrclib.net https://www.googleapis.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f2429">
@@ -52,6 +52,7 @@
     </div>
     <fieldset id="hits" hidden><legend>In the chord database</legend><div id="found"></div></fieldset>
     <p id="match-help" class="help" aria-live="polite"></p>
+    <label class="check" id="look-line" hidden><input id="look-up" type="checkbox"><span>Look up the real lyrics on lrclib.net. Quicker and more exact, above all in Hebrew. Only the title and artist are sent.</span></label>
     <div id="listen" hidden>
       <button id="listen-now" class="second" type="button">Listen to this video</button>
       <p id="listen-help" class="help"></p>

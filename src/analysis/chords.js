@@ -35,11 +35,30 @@ export function pieceAt(k, frames = Infinity) {
   return { lo: Math.max(0, hi - PIECE), from, hi };
 }
 
+// The network gives up on a chord too easily, above all in sound that was played fast, and then the last chord would stay on the page
+// for lines on end. So "no chord" has to be this much likelier in every frame. Real silence still is.
+const SILENCE = 3;
+const TRIADS = 73;
+/**
+ * How unsure the network is from one second to the next: [{ t, much }]. Around 0.5 is clear, and from about 1.5 on it is mostly guessing,
+ * as with songs whose low notes got lost when they were played fast.
+ */
+export function unsure(probs, from, to) {
+  const out = [], step = Math.round(1 / FRAME);
+  for (let a = from; a < to; a += step) {
+    const b = Math.min(to, a + step);
+    let sum = 0;
+    for (let t = a; t < b; t++) for (let k = 0; k < TRIADS; k++) { const p = probs[t * OUT + k]; if (p > 1e-9) sum -= p * Math.log(p); }
+    out.push({ t: a * FRAME, much: sum / (b - a) });
+  }
+  return out;
+}
+
 /** Most likely chord sequence, where every change has to earn a fixed cost. */
 export function decode(probs, frames, penalty = 30) {
   const n = STATES.length, back = new Int16Array(frames * n);
   let prev = new Float64Array(n).fill(-Infinity), best = 0;
-  const score = (t, s) => { let v = 0; for (const i of STATES[s].at) v += Math.log(probs[t * OUT + i] + 1e-30); return v; };
+  const score = (t, s) => { let v = s ? 0 : -SILENCE; for (const i of STATES[s].at) v += Math.log(probs[t * OUT + i] + 1e-30); return v; };
   prev[0] = score(0, 0);
   for (let t = 1; t < frames; t++) {
     const next = new Float64Array(n), jump = prev[best] - penalty;

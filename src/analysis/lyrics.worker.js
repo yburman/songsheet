@@ -1,10 +1,11 @@
 // AI step: speech models write down the singing and note when each word falls. Also tells which language is sung.
 // Large models run on the graphics chip when the browser allows it. Otherwise they run on the processor, which is much slower.
-import { AutoProcessor, Tensor, WhisperForConditionalGeneration, env, pipeline } from "@huggingface/transformers";
+import { AutoProcessor, AutoTokenizer, Tensor, WhisperForConditionalGeneration, env, pipeline } from "@huggingface/transformers";
 import wasm from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import mjs from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import { quietest } from "./audio.js";
-import { LANGUAGES, isNoise, loopIn, unloop, unstick } from "./words.js";
+import { reader } from "./follow.js";
+import { LANGUAGES, isNoise, loopIn, mostLikely, unloop, unstick } from "./words.js";
 
 env.backends.onnx.wasm.numThreads = 1; // threads would need page isolation, which GitHub Pages can't set
 env.backends.onnx.wasm.wasmPaths = { wasm, mjs };
@@ -21,7 +22,7 @@ const MODELS = {
   "whisper-small": { name: "onnx-community/whisper-small_timestamped", revision: "65caa70f294b46e1c33ff820aae6b16d048ab818", dtype: "q8", size: 250e6 },
   "whisper-base": { name: "onnx-community/whisper-base_timestamped", revision: "608c49e61301901684bc36cac8f74b95ff6b5a8e", dtype: "q8", size: 80e6 },
 };
-let kind = null, model = null, speech = null, chip = false, sure = false, teller = null;
+let kind = null, model = null, speech = null, chip = false, sure = false, teller = null, along = null, last = null;
 
 /** Adds up the downloads of a model's files. */
 function counter(size, progress) {
@@ -39,6 +40,20 @@ async function hear(audio, language) {
   const { text, chunks } = await speech(audio, { return_timestamps: "word", language, ...(!model.name.includes("cohere") && { task: "transcribe" }), ...(language === "he" && { max_new_tokens: Math.round((10 * audio.length) / RATE) + 20 }) });
   if (chip && isNoise(text)) throw new Error("wrong answer");
   return chunks;
+}
+
+/** The small Whisper, which tells languages apart and reads known words along with the singing. */
+function small(progress) {
+  const { name, revision, dtype, size } = MODELS["whisper-base"], how = { revision, progress_callback: counter(size, progress) };
+  return (teller ??= Promise.all([WhisperForConditionalGeneration.from_pretrained(name, { ...how, dtype, device: "wasm" }), AutoProcessor.from_pretrained(name, how)]));
+}
+/** What it hears in a piece of sound. Without `audio` it is the piece from before. */
+async function reading(audio, progress) {
+  const { name, revision } = MODELS["whisper-base"];
+  along ??= Promise.all([small(progress), AutoTokenizer.from_pretrained(name, { revision })]).then(([[net, prepare], tokenizer]) => reader({ net, prepare, tokenizer, T: (type, data, dims) => new Tensor(type, data, dims) }));
+  const read = await along;
+  if (audio) last = await read.hear(audio);
+  return read;
 }
 
 /** The sung words of an answer, timed within the song. Notes such as "[music]" are left out. */
@@ -96,20 +111,30 @@ const jobs = {
   },
   /** How much a piece of sound is like each language we offer: { en: 0.9, … }. Uses the small Whisper. */
   async tell({ audio }, progress) {
-    const { name, revision, dtype, size } = MODELS["whisper-base"], how = { revision, progress_callback: counter(size, progress) };
-    teller ??= Promise.all([WhisperForConditionalGeneration.from_pretrained(name, { ...how, dtype, device: "wasm" }), AutoProcessor.from_pretrained(name, how)]);
-    const [net, prepare] = await teller, { input_features } = await prepare(audio), { lang_to_id: ids, decoder_start_token_id: begin } = net.generation_config;
+    const [net, prepare] = await small(progress), { input_features } = await prepare(audio), { lang_to_id: ids, decoder_start_token_id: begin } = net.generation_config;
     const { logits } = await net({ input_features, decoder_input_ids: new Tensor("int64", [BigInt(begin)], [1, 1]) });
     const scores = Object.keys(LANGUAGES).map((l) => [l, logits.data[ids[`<|${l}|>`]]]), top = Math.max(...scores.map((s) => s[1]));
     const all = scores.reduce((n, s) => n + Math.exp(s[1] - top), 0);
     return Object.fromEntries(scores.map(([l, s]) => [l, Math.exp(s - top) / all]));
   },
+  language: async ({ audio }, progress) => mostLikely([await jobs.tell({ audio }, progress)]),
+  /** When known words are sung in a piece of sound, and how well they fit it, next to `other` words: { times, fit, other } (see singalong.js). */
+  async follow({ audio, language, lines, seconds, other = null }, progress) {
+    const read = await reading(audio, progress), r = await read.follow(last, language, lines, seconds);
+    return r && { ...r, other: other && (await read.fit(last, language, other)) };
+  },
+  /** How well each of several texts fits the piece of sound from before. */
+  async fits({ language, texts }, progress) {
+    const read = await reading(null, progress), out = [];
+    for (const t of texts) out.push(await read.fit(last, language, t));
+    return out;
+  },
 };
 
 // One request at a time: a model can't take two.
-let last = Promise.resolve();
+let turn = Promise.resolve();
 onmessage = ({ data: { id, job, input } }) => {
-  last = last.then(async () => {
+  turn = turn.then(async () => {
     try {
       postMessage({ id, output: await jobs[job](input, (progress) => postMessage({ id, progress })) });
     } catch (e) {
