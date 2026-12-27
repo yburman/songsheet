@@ -1,5 +1,6 @@
 // Setting up the online library, and saying how it is doing.
 import { connect, disconnect, NAME, place, readInvitation, sync, Trouble } from "../data/online.js";
+import { LARGEST, syncRecordings, used } from "../data/recordings.js";
 import { $, button, closeBox, done, el, field, openBox, sureButton } from "./dom.js";
 import { bringBox, codeLine, connectingLink, copyButton, drawMove, inPhoneBrowser, toHomeBox } from "./move.js";
 import { code } from "./send.js";
@@ -18,7 +19,10 @@ export async function refresh() {
   say("Checking your online library…");
   try {
     if (await sync()) await redraw();
-    say("Saved online. Every device you connect has these songs.");
+    const saved = "Saved online. Every device you connect has these songs.";
+    say(saved);
+    const big = await syncRecordings((nth, count) => say(`Songs are saved online. Saving recording ${nth} of ${count}. Keep this page open.`));
+    say(big ? `${saved} ${big === 1 ? "One recording is" : `${big} recordings are`} over ${LARGEST / 1e6} MB and ${big === 1 ? "stays" : "stay"} on this device. An MP3 or M4A of the song would fit.` : saved);
   } catch (e) { say(why(e)); }
 }
 let due = 0;
@@ -43,13 +47,14 @@ export function setUp() {
     try { await connect(key.input.value.trim()); refresh(); manage(); } catch (x) { error.textContent = why(x); } finally { go.disabled = false; }
   };
   openBox(el("h2", "", "Keep my songs online"), button("second", "I already did this on another device", bringBox),
-    el("p", "", "Songs go into a private storage space on your own GitHub account. It is free, and nobody else can see it."),
+    el("p", "", "Songs and their recordings go into a private storage space on your own GitHub account. It is free, and nobody else can see it."),
     el("ol", "steps",
       el("li", "", link(REPO, "Create the storage space"), ". Check that it says Private, then press Create repository."),
       el("li", "", link(TOKEN, "Create a key for it"), ". Set Expiration as late as you can. Under Repository access, choose Only select repositories, then ", el("b", "", NAME), ". Press Generate token and copy it.")),
     form, button("plain", "Cancel", closeBox));
 }
 
+const kept = () => { const { count, size } = used(); return count ? ` So far: ${count} recording${count > 1 ? "s" : ""}, ${Math.max(1, Math.round(size / 1e6))} MB.` : ""; };
 function manage() {
   const holder = el("div");
   const show = button("done", "Connect another device", () => {
@@ -59,7 +64,7 @@ function manage() {
       ...copyButton("done", "Copy link", connectingLink(), "Copied. Paste it in Lyricord on the other device."),
       el("p", "small", "The codes and the link are the key to your songs, so don't share them. You do this once per device."));
   });
-  openBox(el("h2", "", "Online library"), el("p", "", `Your songs are kept in ${place().repo}, a private repository on GitHub. Recordings are not, so they stay on the device you added them on.`),
+  openBox(el("h2", "", "Online library"), el("p", "", `Your songs are kept in ${place().repo}, a private repository on GitHub. Recordings are kept there too, and load on your other devices when you open the song.${kept()}`),
     show, holder, sureButton("plain danger", "Disconnect this device", "Press again to disconnect. Songs stay here and online.", () => { disconnect(); refresh(); closeBox(); }), done());
 }
 

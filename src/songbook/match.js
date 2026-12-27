@@ -13,6 +13,12 @@ export function sameArtist(a, b) {
   return whole === plain(b.replace(/^the\s+/i, "")) || x[0] === y[0] || (x.length > 0 && y.includes(x[0])) || (y.length > 0 && x.includes(y[0]));
 }
 
+/** Is a saved song the one that a file's name is about? Files are named both "Artist - Song" and "Song - Artist", or just "Song". */
+export function sameSong(song, { title, artist }) {
+  const same = (t, a) => !!t && plain(t) === plain(song.title) && (!a || !song.artist || sameArtist(a, song.artist));
+  return same(title, artist) || same(title.replace(/^\d{1,3}\s+/, ""), artist) || (!!song.artist && !!artist && same(artist, title));
+}
+
 /* ---------- Charts ---------- */
 
 // Charts of unrelated songs score above this less than 1 time in 100 (measured on the database).

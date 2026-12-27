@@ -4,11 +4,12 @@
 import * as library from "./library.js";
 
 export const NAME = "songsheet-songs";
-const KEY = "songsheet-online", SEEN = "songsheet-online-seen", GONE = "songsheet-online-removed", ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const KEYS = { place: "songsheet-online", seen: "songsheet-online-seen", removed: "songsheet-online-removed", recordings: "songsheet-online-recordings", dropped: "songsheet-online-recordings-removed" };
+const { place: KEY, seen: SEEN, removed: GONE } = KEYS, ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export class Trouble extends Error {}
 
-const read = (key, none) => { try { return JSON.parse(localStorage.getItem(key)) ?? none; } catch { return none; } };
-const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+export const read = (key, none) => { try { return JSON.parse(localStorage.getItem(key)) ?? none; } catch { return none; } };
+export const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
 /** { repo: "owner/name", token }, or null when this device keeps its songs to itself. */
 export const place = () => read(KEY, null);
@@ -26,7 +27,8 @@ export async function ask({ token }, path, { method = "GET", body, raw } = {}) {
   return r;
 }
 
-async function inspect(where) {
+/** Make sure the repository is there and private. Everything about it, as GitHub tells it. */
+export async function inspect(where) {
   const r = await ask(where, `repos/${where.repo}`);
   if (!r.ok) throw new Trouble(`The key can't open a repository named ${NAME}. Check that step 1 is done, and that you chose that repository in step 2.`);
   const repo = await r.json();
@@ -44,10 +46,10 @@ export async function connect(token, repo) {
   }
   const where = { repo, token };
   await inspect(where);
-  if (place()?.repo !== repo) { localStorage.removeItem(SEEN); localStorage.removeItem(GONE); }
+  if (place()?.repo !== repo) disconnect();
   write(KEY, where);
 }
-export function disconnect() { for (const k of [KEY, SEEN, GONE]) localStorage.removeItem(k); }
+export function disconnect() { for (const k of Object.values(KEYS)) localStorage.removeItem(k); }
 
 /** What a connecting device needs, for the part of an address after #. */
 export const invitation = () => `library=${btoa(JSON.stringify(place())).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")}`;
@@ -68,6 +70,10 @@ export const encode = (value) => {
 /** Note a removal, to be passed on at the next sync. */
 export function removed(id) { if (place()) write(GONE, { ...read(GONE, {}), [id]: Date.now() }); }
 
+let line = Promise.resolve();
+/** Do one thing to the repository at a time. GitHub refuses changes that arrive together. */
+export const alone = (job) => { const mine = line.then(job); line = mine.catch(() => {}); return mine; };
+
 let running = null, again = false;
 /** Bring this device and the online copy together. The latest change to a song wins. Resolves to whether anything here changed. */
 export function sync() {
@@ -75,7 +81,7 @@ export function sync() {
   if (running) { again = true; return running; }
   running = (async () => {
     let changed = false;
-    do { again = false; changed = (await once()) || changed; } while (again && place());
+    do { again = false; changed = (await alone(once)) || changed; } while (again && place());
     return changed;
   })().finally(() => { running = null; });
   return running;

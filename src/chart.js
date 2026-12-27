@@ -1,5 +1,6 @@
 // A chart is what gets saved for a song: what was heard, plus the reader's own lyrics and settings.
 // { duration, bpm, beats, chords, key, strum, heard, wordsFailed, lyrics, offset, view: { capo, shift, simple, swaps }, book?, tab?, model?, passages? }
+// `offset` is the video's time when the song's own clock starts, and `lead` the same for a recording added to a song heard from a video.
 // `learned` tells what came from the person's other songs: { words?, chords?, lyrics? }, each { id, title, stamp }, or { off: true } when they
 // turned that down. `raw` then keeps what was heard before: { heard, chords, book } (see learn.js).
 // `model` wrote down the words. `passages` is the part of them that came from a prayer or the Bible, once that was looked for.

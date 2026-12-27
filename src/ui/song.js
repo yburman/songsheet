@@ -3,6 +3,7 @@ import { bookChart, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords } fro
 import { canSeparate } from "../analysis/index.js";
 import { isHebrew, rightPassages } from "../analysis/passages.js";
 import * as library from "../data/library.js";
+import { fetchRecording, news as arrivals, waiting } from "../data/recordings.js";
 import { news as lessons } from "../data/spread.js";
 import { unlearn } from "../learn.js";
 import { canFlip, flip, LONGEST_PASTE, pastedChart, readPaste, siteName } from "../songbook/pasted.js";
@@ -52,7 +53,8 @@ export async function openSong(id, { addRecording, forget }) {
   head();
   relay();
   tab("chords");
-  usePlayer(best());
+  getting = null;
+  if (expected()) bring(); else usePlayer(best());
   chordsAt = 0;
   put(0);
   lookForPassages(song);
@@ -544,7 +546,7 @@ function editBox() {
 /** Everything that isn't needed while playing. */
 function optionsBox() {
   const row = (text, now, act) => { const b = button("", text, act); if (now) b.append(el("small", "", now)); return b; };
-  const list = el("div", "menu"), chords = hasChords(chart), recording = picker(chords ? "Add a recording" : "Add a recording to get chords", (file) => { closeBox(); addSound(file); });
+  const list = el("div", "menu"), chords = hasChords(chart), recording = picker(audio ? "Use another recording" : chords ? "Add a recording" : "Add a recording to get chords", (file) => { closeBox(); addSound(file); });
   if (chords) {
     const pick = (simple, text) => { const b = button("", text, () => { change({ simple }); optionsBox(); }); b.setAttribute("aria-pressed", view.simple === simple); return b; };
     const which = el("div", "switch", pick(false, "Original"), pick(true, "Simplified"));
@@ -564,8 +566,8 @@ function optionsBox() {
     from.setAttribute("aria-label", "Sound from");
     list.append(el("div", "line", "Sound", from));
   } else list.append(row("Add a YouTube link for sound", "", editBox));
-  if (mode === "video") list.append(row("Line up with the video", "", () => { closeBox(); lining = true; drawSource(); }));
-  if (!audio) list.append(recording);
+  if (mode === "video" || (mode === "file" && song.youtube)) list.append(row(`Line up with the ${mode === "file" ? "recording" : "video"}`, "", () => { closeBox(); lining = true; drawSource(); }));
+  list.append(recording);
   list.append(row("Edit song and lyrics", "", editBox), row("Send to another device", "", () => sendBox({ ...song, chart: { ...chart, view: { ...view } } })));
   if (song.youtube) list.append(Object.assign(el("a", "", "Open on YouTube"), { href: `https://www.youtube.com/watch?v=${song.youtube}`, target: "_blank", rel: "noopener" }));
   openBox(el("h2", "", "Options"), list, done());
@@ -699,8 +701,8 @@ function drawStrum() {
 
 /* ---------- Playback ---------- */
 
-/** The video's time when the song's own clock starts. */
-const offset = () => (mode === "video" ? chart.offset || 0 : 0);
+/** The player's time when the song's own clock starts. */
+const offset = () => (mode === "video" ? chart.offset || 0 : mode === "file" ? chart.lead || 0 : 0);
 const now = () => (player && !(place && !player.time) ? Math.max(0, clockwork.time - offset()) : place);
 let place = 0; // where a video that hasn't started yet will start
 const seek = (t) => { place = 0; player?.seek(Math.max(0, t + offset())); clockwork?.jump(); };
@@ -720,7 +722,7 @@ async function usePlayer(want, start = 0) {
   lead = 0;
   dock(want === "video");
   place = want === "video" ? Math.max(0, start - offset()) : 0;
-  $("away").hidden = want === "file" || !song.youtube;
+  $("away").hidden = want === "file" || !!getting || !song.youtube;
   $("away").textContent = want === "video" ? "Hide video and sound" : "Show video";
   $("play").disabled = true;
   $("track").hidden = $("loop").hidden = $("pulse").hidden = !isTimed(chart);
@@ -739,7 +741,7 @@ async function usePlayer(want, start = 0) {
   clockwork = steady(player);
   player.rate(speed);
   clockwork.rate(speed);
-  $("play").disabled = false;
+  $("play").disabled = !!getting;
   measure();
   tick();
 }
@@ -755,35 +757,79 @@ $("away").onclick = async () => {
   if (on) player.play();
 };
 
+/* A recording that was added on another device is loaded the first time the song is opened. */
+let getting = null; // { part } while that goes on
+const expected = () => !getting && !["video", "silent"].includes(view.sound) && waiting(song.id, !!audio);
+async function bring() {
+  const mine = song, turn = (getting = { part: 0 });
+  usePlayer("silent");
+  try {
+    const got = await fetchRecording(mine.id, (f) => { turn.part = f; if (getting === turn && $("getting")) $("getting").textContent = `${Math.round(f * 100)}%`; });
+    if (song !== mine) return;
+    audio = got;
+    if (getting === turn) { getting = null; usePlayer("file"); } // otherwise they chose not to wait, and find it in the options or next time
+  } catch (e) {
+    if (song !== mine || getting !== turn) return;
+    getting = null;
+    await usePlayer(best());
+    if (song === mine) note(e.message);
+  }
+}
+arrivals.addEventListener("listed", () => { if (song && !audio && (player?.paused ?? true) && now() < 1 && expected()) bring(); });
+
 function picker(label, use) {
   const pick = Object.assign(el("input"), { type: "file", accept: "audio/*,video/mp4" });
   pick.onchange = () => pick.files[0] && use(pick.files[0]);
   return el("label", "file", el("span", "", label), pick);
 }
 
-/** A song without timing is listened to again. One that was heard already only needs its sound back. */
-async function addSound(file) {
-  if (!isTimed(chart)) return useRecording({ ...song, chart: { ...chart, view: { ...view } } }, file);
+/** A song without timing is listened to again. One that was heard already can also just get its sound. */
+export async function addSound(file) {
+  if (!song || !file) return;
+  const again = (now) => useRecording({ ...song, chart: { ...chart, view: { ...view } } }, file, now);
+  if (!isTimed(chart)) return again(false);
+  if (!song.youtube || !canSeparate()) return keepSound(file); // phones hear worse than the computer that heard the video
+  openBox(el("h2", "", "Add this recording"), el("p", "", "Listening to the file can give better chords than the video did, and it fits the recording exactly. It takes a while, and replaces the chords, words and tab the app heard. Lyrics you typed stay."),
+    button("primary", "Listen to it", () => { closeBox(); again(true); }), button("done", "Only use its sound", () => { closeBox(); keepSound(file); }), button("plain", "Cancel", closeBox));
+}
+async function keepSound(file) {
+  const mine = song;
+  getting = null;
   audio = file;
-  try { await library.setAudio(song.id, audio); } catch (e) { note(e.message); }
-  usePlayer("file");
+  delete view.sound;
+  delete chart.lead;
+  saveSoon();
+  try { await library.setAudio(mine.id, file); } catch (e) { if (song === mine) note(e.message); }
+  if (song === mine) usePlayer("file");
+}
+// On a computer, dropping a file anywhere on a song's page adds it.
+for (const e of ["dragover", "drop"]) {
+  $("player").addEventListener(e, (ev) => {
+    if (!ev.dataTransfer?.types.includes("Files")) return;
+    ev.preventDefault();
+    const [file] = ev.dataTransfer.files;
+    if (e === "drop" && /^(audio\/|video\/mp4)/.test(file?.type)) addSound(file);
+    else if (e === "drop") note("That isn't an audio file. Try an MP3, M4A or WAV.");
+  });
 }
 /** The line above the controls: lining up with the video, or what to do when there is no sound. */
 function drawSource() {
   const kids = [];
   if (lining) {
-    const nudge = (d) => () => { chart.offset = Math.round(((chart.offset || 0) + d) * 100) / 100; saveSoon(); tick(); };
-    const first = button("pill", "First chord is now", () => { if (player) { chart.offset = Math.round((player.time - chart.chords[0].start) * 100) / 100; saveSoon(); tick(); } });
+    const which = mode === "file" ? "lead" : "offset", nudge = (d) => () => { chart[which] = Math.round(((chart[which] || 0) + d) * 100) / 100; saveSoon(); tick(); };
+    const first = button("pill", "First chord is now", () => { if (player) { chart[which] = Math.round((player.time - chart.chords[0].start) * 100) / 100; saveSoon(); tick(); } });
     const sooner = button("plain", "Earlier", nudge(-0.2)), later = button("plain", "Later", nudge(0.2));
     sooner.setAttribute("aria-label", "Move the chords earlier");
     later.setAttribute("aria-label", "Move the chords later");
-    kids.push(el("span", "", "Play the video, and press this when you hear the first chord."), first, ...(isTimed(chart) ? [sooner, later] : []), button("plain", "Done", () => { lining = false; drawSource(); }));
+    kids.push(el("span", "", `Play the ${mode === "file" ? "recording" : "video"}, and press this when you hear the first chord.`), first, ...(isTimed(chart) ? [sooner, later] : []), button("plain", "Done", () => { lining = false; drawSource(); }));
+  } else if (getting) {
+    kids.push(el("span", "", "Getting your recording… ", Object.assign(el("span"), { id: "getting", textContent: `${Math.round(getting.part * 100)}%` })), button("plain", "Don't wait", () => { getting = null; usePlayer(best()); }));
   } else if (mode === "silent") {
     kids.push(el("span", "", "No sound. Play scrolls the page."));
     if (!song.youtube) kids.push(button("inline", "Add a YouTube link", editBox));
     kids.push(picker("Add a recording", addSound));
   }
-  $("source").classList.toggle("need", lining);
+  $("source").classList.toggle("need", lining || !!getting);
   $("source").replaceChildren(...kids);
   $("source").hidden = !kids.length;
   foldPanel();

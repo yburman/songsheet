@@ -4,11 +4,13 @@ import { languageOf } from "./analysis/words.js";
 import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, tabChart } from "./chart.js";
 import * as library from "./data/library.js";
 import { removed } from "./data/online.js";
+import * as recordings from "./data/recordings.js";
 import { startLearning, taught } from "./data/spread.js";
 import { kin, trust } from "./learn.js";
 import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
 import { charts, search } from "./songbook/book.js";
+import { sameSong } from "./songbook/match.js";
 import { chordPage, LONGEST_PASTE, pastedChart, readPaste, siteName } from "./songbook/pasted.js";
 import { clean, hasTab, LONGEST_TAB } from "./tab/text.js";
 import { chordName, keyName } from "./theory.js";
@@ -18,7 +20,7 @@ import { accept, startOnline } from "./ui/online.js";
 import { dropGuitar, findGuitar } from "./ui/guitar.js";
 import { drawMove, startMove } from "./ui/move.js";
 import { startShared, take } from "./ui/shared.js";
-import { closeSong, openSong } from "./ui/song.js";
+import { addSound, closeSong, openSong } from "./ui/song.js";
 import { startStrumming } from "./ui/strum.js";
 import { acceptKey, clearSearch, searchFor, startSearch } from "./ui/youtube.js";
 import "@fontsource-variable/figtree/wght.css";
@@ -28,7 +30,7 @@ import "./style.css";
 const TITLE = "Lyricord: chords for any song";
 let work = null;
 /** Remove a song here, and online when there is an online library. */
-async function forget(id) { dropGuitar(id); await library.remove(id); removed(id); library.changes.dispatchEvent(new Event("change")); }
+async function forget(id) { dropGuitar(id); await library.remove(id); removed(id); recordings.removed(id); library.changes.dispatchEvent(new Event("change")); }
 const say = (message) => { $("error").textContent = message; $("error").hidden = !message; };
 
 const fail = say;
@@ -162,7 +164,17 @@ function setFile(file) {
   $("sung").hidden = false;
   if (!videoId($("link").value)) suggest(names(file.name.replace(/\.[^.]+$/, "")));
   fail("");
+  offerExisting(file);
 }
+/** A file for a song that is already here most likely belongs to it. */
+async function offerExisting(file) {
+  $("existing").hidden = true;
+  const about = names(file.name.replace(/\.[^.]+$/, "")), song = (await library.list().catch(() => [])).find((s) => sameSong(s, about));
+  if (!song || picked.file !== file || picked.replaces) return;
+  $("existing").replaceChildren(`You already have “${song.title}”. `, button("inline", "Add the recording to it", () => { clearForm(); added = { id: song.id, file }; location.hash = song.id; }));
+  $("existing").hidden = false;
+}
+let added = null; // a recording for the song that is about to open
 $("file").onchange = () => setFile($("file").files[0]);
 for (const e of ["dragover", "dragleave", "drop"]) {
   $("drop").addEventListener(e, (ev) => {
@@ -230,6 +242,7 @@ function clearForm() {
   $("file-name").textContent = FILE_HINT;
   $("link-help").textContent = "";
   $("drop").classList.remove("full");
+  $("existing").hidden = true;
   offerListening(null);
   clearSearch();
   $("search").hidden = false;
@@ -239,8 +252,8 @@ function clearForm() {
   $("page-found").textContent = "";
   look();
 }
-/** Bring a song back to the form with a recording, to be listened to. */
-function addRecording(song, file) {
+/** Bring a song back to the form with a recording, to be listened to, or start right away. */
+async function addRecording(song, file, now = false) {
   clearForm();
   $("link").value = song.youtube ? `https://youtu.be/${song.youtube}` : "";
   $("search").hidden = !!song.youtube;
@@ -255,11 +268,14 @@ function addRecording(song, file) {
   $("own-tab").open = !!($("lyrics").value || $("tab-text").value);
   $("song-title").value = song.title;
   $("song-artist").value = song.artist;
-  setFile(file);
-  look();
   picked.replaces = song;
+  setFile(file);
+  const looked = look();
   homeAt = 0;
   location.hash = "";
+  if (!now) return;
+  await looked;
+  if (picked.replaces === song) form.requestSubmit();
 }
 
 function busy(on) {
@@ -437,6 +453,8 @@ async function route() {
       await openSong(id, { addRecording, forget });
       if (finished === id) sayFinished(await library.get(id));
       finished = null;
+      if (added?.id === id) addSound(added.file);
+      added = null;
       return;
     } catch (e) { fail(e.message); return location.replace("#"); }
   }

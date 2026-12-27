@@ -1,4 +1,4 @@
-// Songs and their recordings, kept in this browser. Nothing here is sent anywhere.
+// Songs and their recordings, kept in this browser. Sending them anywhere is up to online.js and recordings.js.
 // A song: { id, title, artist, youtube, chart, updated }
 let opening;
 function open() {
@@ -36,7 +36,15 @@ const tell = () => changes.dispatchEvent(new Event("change"));
 export const list = async () => (await run("songs", "readonly", (s) => s.getAll())).sort((a, b) => b.updated - a.updated);
 export const get = (id) => run("songs", "readonly", (s) => s.get(id));
 export const getAudio = (id) => run("audio", "readonly", (s) => s.get(id));
-export const setAudio = (id, blob) => run("audio", "readwrite", (s) => s.put(blob, id));
+export const audioIds = () => run("audio", "readonly", (s) => s.getAllKeys());
+/** Store a recording exactly as it is, such as one from the online library. */
+export const putAudio = (id, blob) => run("audio", "readwrite", (s) => s.put(blob, id));
+/** Store a recording that the person just added. */
+export async function setAudio(id, blob) {
+  await putAudio(id, blob);
+  changes.dispatchEvent(Object.assign(new Event("recording"), { id }));
+  tell();
+}
 /** Store a song exactly as it is, such as one from the online library. */
 export const put = (song) => run("songs", "readwrite", (s) => s.put(song));
 export async function save(song) {
