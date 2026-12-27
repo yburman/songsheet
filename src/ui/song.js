@@ -60,6 +60,7 @@ export async function openSong(id, { addRecording, forget }) {
   relay();
   tab("chords");
   getting = null;
+  picked = false;
   if (expected()) bring(); else usePlayer(best());
   chordsAt = 0;
   put(0);
@@ -562,7 +563,7 @@ function editBox() {
       if (words.input.value !== chart.lyrics) delete chart.lyricsFrom;
       chart.lyrics = words.input.value;
     } else if (copied !== sheet) rewrite(copied);
-    if (moved) { chart.offset = 0; delete view.sound; usePlayer(best()); }
+    if (moved) { chart.offset = 0; delete view.sound; picked = false; usePlayer(best()); }
     head();
     relay();
     saveSoon();
@@ -594,7 +595,7 @@ function optionsBox() {
   list.append(row(chart.tab ? "Edit guitar tab" : "Add guitar tab", "", openTab));
   const sounds = [(audio || waiting(song.id, false)) && ["file", "Recording"], song.youtube && ["video", "YouTube"], ["silent", "Off"]].filter(Boolean);
   if (sounds.length > 1) {
-    const from = el("div", "switch", ...sounds.map(([m, text]) => { const b = button("", text, () => { view.sound = m; saveSoon(); getting = null; if (m === "file" && !audio) bring(); else usePlayer(m); optionsBox(); }); b.setAttribute("aria-pressed", (getting ? "file" : mode) === m); return b; }));
+    const from = el("div", "switch", ...sounds.map(([m, text]) => { const b = button("", text, () => { view.sound = m; picked = true; saveSoon(); getting = null; if (m === "file" && !audio) bring(); else usePlayer(m); optionsBox(); }); b.setAttribute("aria-pressed", (getting ? "file" : mode) === m); return b; }));
     from.setAttribute("role", "group");
     from.setAttribute("aria-label", "Sound from");
     list.append(el("div", "line", "Sound", from));
@@ -740,8 +741,9 @@ const heard = () => (player && !(place && !player.time) ? Math.max(0, clockwork.
 const now = () => aim ?? heard();
 let place = 0; // where a video that hasn't started yet will start
 const seek = (t) => { place = 0; aim = null; player?.seek(Math.max(0, t + offset())); clockwork?.jump(); };
-/** What this song plays unless the person chose otherwise: their recording, then YouTube, then nothing. */
-const best = () => { const can = [audio && "file", song.youtube && "video", "silent"].filter(Boolean); return can.includes(view.sound) ? view.sound : can[0]; };
+let picked = false; // whether the person chose the sound since they opened the song
+/** What this song plays: their recording whenever there is one, unless they just chose otherwise. Then what they chose last time, YouTube, or nothing. */
+const best = () => { if (audio && !picked) return "file"; const can = [audio && "file", song.youtube && "video", "silent"].filter(Boolean); return can.includes(view.sound) ? view.sound : can[0]; };
 let lining = false, stuck = 0; // whether the line-up buttons show, and the wait for a video that didn't start
 
 async function usePlayer(want, start = 0) {
@@ -785,6 +787,7 @@ async function usePlayer(want, start = 0) {
 $("away").onclick = async () => {
   const { id } = song, t = now(), on = !player?.paused, want = mode === "video" ? "silent" : "video";
   view.sound = want;
+  picked = true;
   saveSoon();
   await usePlayer(want, t + (chart.offset || 0));
   if (song?.id !== id || mode !== "silent" || want !== "silent") return;
@@ -794,7 +797,7 @@ $("away").onclick = async () => {
 
 /* A recording that was added on another device is loaded the first time the song is opened. */
 let getting = null; // { part } while that goes on
-const expected = () => !getting && !["video", "silent"].includes(view.sound) && waiting(song.id, !!audio);
+const expected = () => !getting && !(picked && ["video", "silent"].includes(view.sound)) && waiting(song.id, !!audio);
 async function bring() {
   const mine = song, turn = (getting = { part: 0 });
   usePlayer("silent");
