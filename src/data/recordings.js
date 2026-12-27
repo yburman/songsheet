@@ -71,7 +71,10 @@ async function once(onStep) {
   else if (list.status !== 404) throw new Trouble("GitHub had a problem. Recordings will be saved online later.");
 
   const known = all();
-  for (const id of new Set([...Object.keys(known), ...online.keys()])) known[id] = { have: known[id]?.have, sha: online.get(id)?.sha, size: online.get(id)?.size };
+  for (const id of new Set([...Object.keys(known), ...online.keys()])) {
+    const { sha, size } = online.get(id) ?? {}, real = size >= library.SMALLEST;
+    known[id] = { have: size && !real ? undefined : known[id]?.have, ...(real && { sha, size }) };
+  }
   write(KNOWN, known);
   news.dispatchEvent(new Event("listed"));
 
@@ -157,8 +160,11 @@ let busy = false;
 /** Where each song's recording is: Map of id to "online" (all connected devices get it), "here" (this device only) or "big" (here, and too large to carry over). */
 export async function whereabouts() {
   const known = place() ? all() : {}, found = new Map(Object.entries(known).filter(([, r]) => r.sha).map(([id]) => [id, "online"]));
-  for (const id of await library.audioIds()) if (!known[id]?.have || !known[id].sha) found.set(id, "here");
-  for (const [id, at] of found) if (at === "here" && (await library.getAudio(id))?.size > LARGEST) found.set(id, "big");
+  for (const id of await library.audioIds()) {
+    if (known[id]?.have && known[id].sha) continue;
+    const size = (await library.getAudio(id))?.size;
+    if (size) found.set(id, size > LARGEST ? "big" : "here");
+  }
   return found;
 }
 

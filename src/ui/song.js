@@ -592,9 +592,9 @@ function optionsBox() {
   larger.setAttribute("aria-label", "Larger text");
   list.append(el("div", "line", "Text size", el("span", "", smaller, larger)));
   list.append(row(chart.tab ? "Edit guitar tab" : "Add guitar tab", "", openTab));
-  const sounds = [audio && ["file", "Recording"], song.youtube && ["video", "YouTube"], ["silent", "Off"]].filter(Boolean);
+  const sounds = [(audio || waiting(song.id, false)) && ["file", "Recording"], song.youtube && ["video", "YouTube"], ["silent", "Off"]].filter(Boolean);
   if (sounds.length > 1) {
-    const from = el("div", "switch", ...sounds.map(([m, text]) => { const b = button("", text, () => { view.sound = m; saveSoon(); usePlayer(m); optionsBox(); }); b.setAttribute("aria-pressed", mode === m); return b; }));
+    const from = el("div", "switch", ...sounds.map(([m, text]) => { const b = button("", text, () => { view.sound = m; saveSoon(); getting = null; if (m === "file" && !audio) bring(); else usePlayer(m); optionsBox(); }); b.setAttribute("aria-pressed", (getting ? "file" : mode) === m); return b; }));
     from.setAttribute("role", "group");
     from.setAttribute("aria-label", "Sound from");
     list.append(el("div", "line", "Sound", from));

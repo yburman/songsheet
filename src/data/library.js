@@ -35,10 +35,14 @@ const tell = () => changes.dispatchEvent(new Event("change"));
 
 export const list = async () => (await run("songs", "readonly", (s) => s.getAll())).sort((a, b) => b.updated - a.updated);
 export const get = (id) => run("songs", "readonly", (s) => s.get(id));
+/** Less than this is no recording. For part of 2026-12-27 a mistake put a few letters online in place of some, which are replaced by the real ones. */
+export const SMALLEST = 1000;
 // Recordings are stored as plain bytes, because Safari sometimes can't store files, or can't read them back later. Older ones here are still files.
 export async function getAudio(id) {
   const kept = await run("audio", "readonly", (s) => s.get(id));
-  return kept?.bytes ? new Blob([kept.bytes], { type: kept.type }) : kept;
+  // Files have something called bytes too, in newer browsers, so what is stored is told apart by its kind.
+  const file = !kept || kept instanceof Blob ? kept : new Blob([kept.bytes], { type: kept.type });
+  return file?.size < SMALLEST ? undefined : file;
 }
 export const audioIds = () => run("audio", "readonly", (s) => s.getAllKeys());
 /** Store a recording exactly as it is, such as one from the online library. */
