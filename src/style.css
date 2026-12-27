@@ -158,7 +158,7 @@ dialog .draft { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid va
 /* Counting along */
 #pulse { max-width: 50rem; margin: 0 auto; display: flex; align-items: center; justify-content: center; gap: .9rem; min-height: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #count { display: flex; gap: .3rem; } #count i { width: 1.6rem; line-height: 1.6rem; text-align: center; font-style: normal; font-size: .8125rem; border-radius: 50%; background: var(--raise); color: var(--soft); }
-#follow { position: fixed; z-index: 1; bottom: calc(var(--foot, 9rem) + .75rem); left: calc(50% - var(--side, 0px) / 2); transform: translateX(-50%); height: 44px; border-radius: 22px; box-shadow: 0 4px 16px #0008; }
+#follow { position: fixed; z-index: 1; bottom: calc(var(--foot, 9rem) + .75rem); left: 50%; transform: translateX(-50%); height: 44px; border-radius: 22px; box-shadow: 0 4px 16px #0008; }
 #count i.on { background: var(--text); color: var(--bg); } #count i.on:first-child { background: var(--chord); color: var(--on-chord); } #coming { min-width: 9.5rem; }
 @media (min-width: 641px) { #coming { width: 13rem; white-space: nowrap; } } /* one width for every chord name, so the count beside it stays put */
 
@@ -243,50 +243,60 @@ dialog .primary { width: 100%; } dialog .done { margin-top: .75rem; } #arriving 
 }
 @media (max-height: 480px) { header { position: static; } .controls { margin-top: -.3rem; } }
 
-/* YouTube's player, beside the controls. Its rules: at least 200 by 200 pixels, always in view, never covered. */
-#video { width: 200px; height: 200px; background: #000; border-radius: 0; } #video > * { display: block; width: 100%; height: 100%; border: 0; }
-.video footer { display: grid; grid-template-columns: 200px minmax(0, 1fr); grid-template-rows: 1fr auto auto auto auto 1fr; gap: 0 1rem; padding: .5rem 1rem calc(.5rem + env(safe-area-inset-bottom)); }
-.video footer > * { grid-column: 2; min-width: 0; width: 100%; margin: 0 auto; } .video footer #video { grid-area: 1 / 1 / -1 / 2; align-self: center; width: 200px; }
-.video #source { grid-row: 2; } .video #pulse { grid-row: 3; } .video #track { grid-row: 4; } .video .controls { grid-row: 5; display: flex; }
-#player.video { padding-bottom: 15rem; }
-.docked dialog { margin-bottom: calc(var(--foot) + .5rem); max-height: calc(100dvh - var(--foot) - 1rem); border-radius: 20px; }
-.docked dialog::backdrop { bottom: var(--foot); right: var(--side); height: auto; width: auto; }
-@media (min-width: 900px) { #video, .video footer #video { width: 356px; } .video footer { grid-template-columns: 356px minmax(0, 1fr) 0; } }
-@media (max-width: 640px) {
-  .video footer { gap: 0 .75rem; padding-inline: .75rem; } .video #pulse { flex-direction: column; gap: .35rem; text-align: center; } .video #coming { min-width: 0; font-size: .9375rem; line-height: 1.3; min-height: 1.3em; } .video #count { flex-wrap: wrap; justify-content: center; }
-  .video .controls { flex-wrap: wrap; gap: .1rem .25rem; } .video .ctl { min-width: 2.25rem; padding: 0 .3rem; } .video #track { gap: .4rem; } .video #now { display: none; } .video #play { flex: none; }
-  footer #source.need:not([hidden]) { display: flex; } .video #source { gap: .1rem .6rem; line-height: 1.3; } .video #source .pill { height: auto; min-height: 40px; white-space: normal; padding: .3rem .8rem; }
-  .video:has(#source.need) #pulse, .video:has(#source.need) #track, .video:has(#source.need) .ctl { display: none; }
-}
-/* Phones: the smallest video YouTube allows, in the corner, and while the chords are playing only the next chord and pause beside it. Pausing brings the rest back. */
+/* YouTube's player floats in a corner, clear of the panel. Its rules: at least 200 by 200 pixels, always in view, never covered. The grip under it moves it. */
+#player { --vw: 200px; --vh: 200px; --grip: 28px; }
+@media (min-width: 900px) and (min-height: 481px) { #player { --vw: 356px; } }
+#video { position: fixed; z-index: 3; width: var(--vw); display: flex; flex-direction: column; top: max(env(safe-area-inset-top), var(--head)); left: calc(100% - var(--vw) - env(safe-area-inset-right)); transition: top .25s, left .25s; }
+#screen { width: var(--vw); height: var(--vh); background: #000; } #screen > * { display: block; width: 100%; height: 100%; border: 0; }
+#grip { height: var(--grip); display: grid; place-items: center; background: var(--raise); border-radius: 0 0 0 12px; cursor: grab; touch-action: none; } #grip::before { content: ""; width: 40px; height: 4px; border-radius: 2px; background: var(--soft); }
+#video.held { transition: none; } .held #grip { cursor: grabbing; }
+[data-corner~=left] #video { left: env(safe-area-inset-left); } [data-corner~=left] #grip { border-radius: 0 0 12px 0; }
+[data-corner~=bottom] #video { flex-direction: column-reverse; top: calc(100dvh - var(--foot) - var(--vh) - var(--grip)); } [data-corner~=bottom] #grip { border-radius: 12px 0 0 0; } [data-corner="bottom left"] #grip { border-radius: 0 12px 0 0; }
+.docked[data-corner~=bottom] #player { padding-bottom: 24rem; } .docked[data-corner~=bottom] #follow { bottom: calc(var(--foot) + 240px); }
+.docked[data-corner~=top] #finished { top: auto; bottom: calc(var(--foot, 9rem) + 4.5rem); }
+/* Boxes open below the video, which goes to the top for them. */
+.docked:has(dialog[open]) #video { top: env(safe-area-inset-top); flex-direction: column; transition: none; }
+.docked dialog { margin: auto auto 0; max-height: calc(100dvh - 236px - env(safe-area-inset-top)); }
+.docked dialog::backdrop { top: calc(228px + env(safe-area-inset-top)); height: auto; }
+
+/* The panel lowers to one row: play, the next chord, and the way back up. */
+footer { touch-action: none; -webkit-user-select: none; user-select: none; } #seek { touch-action: auto; }
+#fold { position: absolute; z-index: 1; top: 0; right: .25rem; margin: 0; color: var(--soft); } #fold:hover { color: var(--text); }
+#player.low { padding-bottom: 5rem; }
+#player.low footer { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 0 1rem; padding: .3rem .5rem calc(.35rem + env(safe-area-inset-bottom)) 1rem; }
+.low footer :is(#source, #count, #track, .ctl, #away) { display: none !important; } .low.stage footer #leave { display: block !important; min-width: 0; }
+.low footer .controls { display: contents; } .low footer #play { order: -1; flex: none; } .low footer #pulse { order: 0; flex: 1; width: auto; min-width: 0; margin: 0; padding: 0; justify-content: flex-start; } .low #coming { min-width: 0; }
+.low footer #fold { position: static; flex: none; order: 9; margin-left: auto; } .low #fold svg { rotate: 180deg; }
+
+/* Phones: while the chords are playing, the bar at the top leaves too. Pausing brings it back. */
 #away { display: none; }
 @media (max-width: 640px) {
-  footer #away:not([hidden]) { display: block; min-height: 40px; font-size: .875rem; line-height: 1.2; }
-  #player:not(.video) #away { width: 100%; order: -3; }
-  .video footer { background: var(--bg); gap: 0 .75rem; padding: 0 .75rem env(safe-area-inset-bottom) 0; }
-  .video footer #away { grid-row: 6; align-self: start; } .video:has(#source.need) #away { display: none !important; }
-  .video .controls { flex-wrap: nowrap; gap: 0; } .video #play { width: 64px; height: 64px; padding: 16px; order: 0; } .video .ctl { flex: 1 1 0; min-width: 0; padding: 0; font-size: .875rem; line-height: 1.1; }
-  .stage footer #away { display: none !important; } .video.stage .controls .ctl { min-width: 0; flex-basis: 30%; } .video.stage .controls { flex-wrap: wrap; } .video.stage #play { order: -1; margin: 0 calc(50% - 32px); }
-  #view-chords:not([hidden]) ~ footer #count { display: none; }
+  footer #play { width: 60px; height: 60px; padding: 15px; }
+  footer { justify-content: flex-start; } footer #pulse { padding-inline: 2.5rem; }
+  footer #away:not([hidden]) { display: block; width: 100%; order: 9; min-height: 40px; font-size: .875rem; } .stage footer #away { display: none !important; }
+  footer #source.need:not([hidden]) { display: flex; gap: .1rem .8rem; } footer:has(#source.need:not([hidden])) :is(#pulse, #track, .ctl, #away) { display: none !important; } footer:has(#source.need:not([hidden])) { flex-direction: column; } footer #source.need .pill { height: 40px; }
   header { transition: translate .25s, visibility .25s; }
+  .playing #player:has(#view-chords:not([hidden])) #video { top: env(safe-area-inset-top); }
   .playing #player:has(#view-chords:not([hidden])) header:not(:has(:focus-visible)) { translate: 0 -100%; visibility: hidden; }
   .playing #show, .playing #origin { visibility: hidden; }
-  .playing #view-chords:not([hidden]) ~ footer :is(#track, .ctl, #away) { visibility: hidden; }
-  .playing .video:has(#view-chords:not([hidden])) footer { border-color: transparent; }
-  #player:not(.video):not(.stage) #view-chords:not([hidden]) ~ footer { justify-content: flex-start; }
-  .playing #player:not(.video) #view-chords:not([hidden]) ~ footer { justify-content: flex-start; gap: 0 1rem; }
-  .playing #player:not(.video) #view-chords:not([hidden]) ~ footer :is(#track, .ctl, #away) { display: none; }
-  .playing #player:not(.video) #view-chords:not([hidden]) ~ footer #pulse { order: 0; width: auto; margin: 0; }
+  /* The top of the page flows around the video, so nothing there is hidden behind it. */
+  .docked[data-corner~=top] :is(#view-chords, #view-strum)::before { content: ""; float: right; width: calc(var(--vw) + .5rem); height: calc(var(--vh) + var(--grip) + .5rem); }
+  .docked[data-corner="top left"] :is(#view-chords, #view-strum)::before { float: left; }
+  .docked[data-corner~=top] #view-strum { padding-top: 0; } .docked[data-corner~=top] .strum { clear: both; }
 }
-@media (max-width: 350px) { .video #count { display: none; } .video .controls { flex-wrap: wrap; } .video #play { order: -1; width: 56px; height: 56px; margin: 0 calc(50% - 28px); } .video .ctl { flex-basis: 40%; height: 36px; } }
+[data-corner~=bottom] .playing #player:has(#view-chords:not([hidden])) #video { top: calc(100dvh - var(--foot) - var(--vh) - var(--grip)); }
 @media (max-height: 480px) {
-  .video footer { left: auto; top: 0; width: calc(224px + env(safe-area-inset-right)); display: flex; flex-direction: column; justify-content: center; gap: .25rem; padding: .5rem calc(.75rem + env(safe-area-inset-right)) .5rem .75rem; border-top: 0; border-left: 1px solid var(--line); }
-  .video footer #video { width: 200px; flex: none; align-self: center; } .video #track, .video #count { display: none; } .video .controls { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin: 0; } .video .ctl { min-width: 2.75rem; }
-  .video #source { flex: none; font-size: .8125rem; } .video:has(#source.need) #pulse { display: none; }
-  #player.video { padding: 0 var(--side) 1rem 0; max-width: none; }
-  .docked dialog { margin: auto var(--side) .5rem auto; width: min(34rem, 100% - var(--side) - 1rem); }
+  .docked[data-corner~=right] #player { padding-right: calc(var(--vw) + env(safe-area-inset-right)); max-width: none; } .docked[data-corner~=left] #player { padding-left: calc(var(--vw) + env(safe-area-inset-left)); max-width: none; }
+  [data-corner~=top] #video { top: env(safe-area-inset-top); }
+  #player footer { display: flex; flex-wrap: nowrap; align-items: center; gap: 0 1rem; padding: .3rem 3.5rem calc(.35rem + env(safe-area-inset-bottom)) 1rem; } #player footer:has(#source.need) { flex-wrap: wrap; justify-content: center; }
+  footer .controls { display: contents; } footer #play { order: -1; margin: 0; flex: none; } footer #count { display: none; } footer #pulse { order: 0; margin: 0; padding: 0; } footer #track { flex: 1; margin: 0; } footer #source:not(.need) { display: none; } footer .ctl { min-width: 2.75rem; }
+  #fold { top: 50%; translate: 0 -50%; } .low #fold { translate: none; }
+  .playing #show, .playing #origin { visibility: hidden; }
+  .docked:has(dialog[open]) #video { left: calc(100% - var(--vw) - env(safe-area-inset-right)); }
+  .docked dialog { margin: auto calc(208px + env(safe-area-inset-right)) .5rem auto; max-height: calc(100dvh - 1rem); width: min(34rem, 100% - 216px - env(safe-area-inset-right)); border-radius: 20px; }
+  .docked dialog::backdrop { top: 0; right: calc(200px + env(safe-area-inset-right)); width: auto; }
 }
-@media (max-height: 480px) { .playing #show, .playing #origin, .playing .video #view-chords:not([hidden]) ~ footer .ctl { visibility: hidden; } }
+@media (max-width: 350px) { footer #now { display: none; } footer .ctl { min-width: 2.25rem; } footer { gap: 0 .4rem; } footer .track { flex-basis: 4rem; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 @media (max-width: 340px) { .tools { gap: .25rem; } .pill { padding: 0 .55rem; } .switch button { padding: 0 .4rem; } }
 .picks, .shares { list-style: none; padding: 0; margin: 0 0 1rem; } .picks { max-height: 40dvh; overflow-y: auto; border-block: 1px solid var(--line); }

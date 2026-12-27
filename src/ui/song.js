@@ -243,17 +243,113 @@ function arrange(fresh = true) {
   drawTab(tab, view.capo || view.shift);
   drawGuitar();
 }
-/** Tells the tab's own pane and the boxes how much room the bars leave. On a phone held sideways, the video's bar is at the side. */
-const sideways = matchMedia("(max-height: 480px)"), sizes = {};
+/** Tells the tab's own pane, the boxes and the video how much room the bars leave. */
+const narrow = matchMedia("(max-width: 640px)"), flat = matchMedia("(max-height: 480px)"), sizes = {};
+let clear = 0; // how far down the video reaches on a phone, where it is over the words
 function measure() {
-  const foot = document.querySelector("#player footer"), side = mode === "video" && sideways.matches;
-  for (const [n, size] of [["head", document.querySelector("#player header").offsetHeight], ["foot", side ? 0 : foot.offsetHeight], ["side", side ? foot.offsetWidth : 0]]) {
+  for (const [n, tag] of [["head", "header"], ["foot", "footer"]]) {
+    const size = document.querySelector(`#player ${tag}`).offsetHeight;
     if (sizes[n] !== size) document.documentElement.style.setProperty(`--${n}`, `${sizes[n] = size}px`); // setting it restyles everything
   }
+  clear = mode === "video" && narrow.matches && !flat.matches && corner().startsWith("top") ? $("video").offsetHeight : 0;
 }
-addEventListener("resize", () => song && measure());
-/** Makes room for YouTube's player. Its rules ask that nothing ever covers it, so boxes open beside it. */
-function dock(on) { $("video").hidden = !on; $("player").classList.toggle("video", on); document.documentElement.classList.toggle("docked", on); }
+addEventListener("resize", () => { if (song) { foldPanel(); measure(); } });
+/** The height on the screen of the line being played: a little above the middle, and below a video at the top. */
+const eye = () => Math.max(innerHeight * 0.38, clear && clear + 80);
+
+/* ---------- The video's place ---------- */
+
+const CORNER = "lyricord-corner", CORNERS = ["top right", "bottom right", "bottom left", "top left"];
+let placed = null;
+try { placed = CORNERS.find((c) => c === localStorage.getItem(CORNER)) ?? null; } catch { /* no storage: it starts at the top each time */ }
+/** Until someone moves it, the video sits at the top, over words already sung, on the side where lines end. */
+const corner = () => placed ?? (rows.some((r) => r.dir === "rtl") ? "top left" : "top right");
+function dock(on) {
+  $("video").hidden = !on;
+  $("player").classList.toggle("video", on);
+  document.documentElement.classList.toggle("docked", on);
+  document.documentElement.dataset.corner = corner();
+}
+function moveVideo(to) {
+  placed = to;
+  try { localStorage.setItem(CORNER, to); } catch { /* it just won't be remembered */ }
+  steadily(() => { dock(mode === "video"); measure(); });
+}
+{
+  const box = $("video"), grip = $("grip");
+  let from = null, moved = false;
+  grip.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || e.button) return;
+    const { left, top, width, height } = box.getBoundingClientRect();
+    from = { x: e.clientX, y: e.clientY, left, top, width, height };
+    moved = false;
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (!from) return;
+    const x = e.clientX - from.x, y = e.clientY - from.y;
+    if (!moved && Math.hypot(x, y) < 8) return;
+    moved = true;
+    box.classList.add("held");
+    // It never leaves the screen, not even while it is dragged.
+    box.style.left = `${Math.max(0, Math.min(document.documentElement.clientWidth - from.width, from.left + x))}px`;
+    box.style.top = `${Math.max(0, Math.min(innerHeight - from.height, from.top + y))}px`;
+  });
+  const drop = () => {
+    if (!from) return;
+    from = null;
+    if (!moved) return;
+    const { left, top, width, height } = box.getBoundingClientRect();
+    box.classList.remove("held");
+    void box.offsetWidth; // so it glides from here to its corner
+    box.style.left = box.style.top = "";
+    moveVideo(`${top + height / 2 < innerHeight / 2 ? "top" : "bottom"} ${left + width / 2 < innerWidth / 2 ? "left" : "right"}`);
+  };
+  grip.addEventListener("pointerup", drop);
+  grip.addEventListener("pointercancel", drop);
+  grip.onclick = () => { if (moved) moved = false; else moveVideo(CORNERS[(CORNERS.indexOf(corner()) + 1) % 4]); };
+}
+
+/* ---------- Lowering the panel ---------- */
+
+const PANEL = "lyricord-panel";
+let wish = null; // "up" or "down" once someone moved the panel. Until then a phone lowers it while the chords play.
+try { wish = localStorage.getItem(PANEL); } catch { /* no storage: it moves by itself */ }
+function foldPanel() {
+  const asks = $("source").classList.contains("need") && !$("source").hidden; // the panel holds buttons that are needed now
+  const low = !asks && (wish ? wish === "down" : wasPlaying && (narrow.matches || flat.matches) && !$("view-chords").hidden);
+  $("fold").hidden = asks;
+  $("player").classList.toggle("low", low);
+  $("fold").setAttribute("aria-label", low ? "Raise the panel" : "Lower the panel");
+  $("fold").setAttribute("aria-expanded", !low);
+}
+function movePanel(down) {
+  const foot = document.querySelector("#player footer"), was = foot.offsetHeight;
+  if ($("fold").hidden || $("player").classList.contains("low") === down) return;
+  wish = down ? "down" : "up";
+  try { localStorage.setItem(PANEL, wish); } catch { /* it just won't be remembered */ }
+  foldPanel();
+  measure();
+  if (!down && !matchMedia("(prefers-reduced-motion: reduce)").matches) foot.animate([{ translate: `0 ${foot.offsetHeight - was}px` }, { translate: "0 0" }], { duration: 200, easing: "ease-out" });
+}
+$("fold").onclick = () => movePanel(!$("player").classList.contains("low"));
+// It can also be swiped, from anywhere on it but the slider.
+{
+  const foot = document.querySelector("#player footer");
+  let from = null, swiped = false;
+  foot.addEventListener("pointerdown", (e) => { swiped = false; from = e.isPrimary && e.target !== $("seek") ? { x: e.clientX, y: e.clientY } : null; });
+  addEventListener("pointermove", (e) => {
+    if (!from || !e.isPrimary) return;
+    const y = e.clientY - from.y;
+    if (Math.abs(y) < 24 || Math.abs(y) < Math.abs(e.clientX - from.x)) return;
+    from = null;
+    swiped = true;
+    movePanel(y > 0);
+  });
+  for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => { from = null; });
+  foot.addEventListener("click", (e) => { if (swiped) { swiped = false; e.preventDefault(); e.stopPropagation(); } }, true); // the end of a swipe is not a press
+}
+
 /** How the search for the guitar is going, above the tab. */
 function drawGuitar() {
   const now = song && guitar.get(song.id);
@@ -531,6 +627,8 @@ function tab(which) {
   }
   if (which === "chords") drawTab(chart.tab ?? made, view.capo || view.shift);
   if (which !== "strum") preview.stop();
+  foldPanel();
+  measure();
   put(which === "chords" ? chordsAt : 0);
 }
 for (const [t, other] of [["chords", "strum"], ["strum", "chords"]]) {
@@ -603,8 +701,9 @@ function drawStrum() {
 
 /** The video's time when the song's own clock starts. */
 const offset = () => (mode === "video" ? chart.offset || 0 : 0);
-const now = () => (player ? Math.max(0, clockwork.time - offset()) : 0);
-const seek = (t) => { player?.seek(Math.max(0, t + offset())); clockwork?.jump(); };
+const now = () => (player && !(place && !player.time) ? Math.max(0, clockwork.time - offset()) : place);
+let place = 0; // where a video that hasn't started yet will start
+const seek = (t) => { place = 0; player?.seek(Math.max(0, t + offset())); clockwork?.jump(); };
 /** What this song plays unless the person chose otherwise: their recording, then YouTube, then nothing. */
 const best = () => { const can = [audio && "file", song.youtube && "video", "silent"].filter(Boolean); return can.includes(view.sound) ? view.sound : can[0]; };
 let lining = false, stuck = 0; // whether the line-up buttons show, and the wait for a video that didn't start
@@ -620,6 +719,7 @@ async function usePlayer(want, start = 0) {
   glided = { t: 0, rest: 0 };
   lead = 0;
   dock(want === "video");
+  place = want === "video" ? Math.max(0, start - offset()) : 0;
   $("away").hidden = want === "file" || !song.youtube;
   $("away").textContent = want === "video" ? "Hide video and sound" : "Show video";
   $("play").disabled = true;
@@ -627,7 +727,7 @@ async function usePlayer(want, start = 0) {
   drawSource();
   let next;
   try {
-    next = want === "file" ? filePlayer(audio, events) : want === "video" ? await youtubePlayer(song.youtube, $("video"), { ...events, start }) : silentPlayer(chart.duration, events);
+    next = want === "file" ? filePlayer(audio, events) : want === "video" ? await youtubePlayer(song.youtube, $("screen"), { ...events, start }) : silentPlayer(chart.duration, events);
   } catch (e) {
     if (at !== opened) return;
     await usePlayer(audio ? "file" : "silent");
@@ -686,6 +786,7 @@ function drawSource() {
   $("source").classList.toggle("need", lining);
   $("source").replaceChildren(...kids);
   $("source").hidden = !kids.length;
+  foldPanel();
   measure();
 }
 
@@ -797,7 +898,7 @@ function steadily(work) {
 }
 /** The row being read, a little above the middle of the screen, and its height on the screen. */
 function reading() {
-  const mark = innerHeight * 0.38, at = (n) => n.getBoundingClientRect().top;
+  const mark = eye(), at = (n) => n.getBoundingClientRect().top;
   if (!$("pane-chords").hidden) {
     let row = -1;
     rows.forEach((n, i) => { if (!n.hidden && (row < 0 || at(n) <= mark)) row = i; });
@@ -827,7 +928,7 @@ function follow(here, next, part) {
   glideTo(y + scrollY);
 }
 function glideTo(y) {
-  const at = performance.now(), want = Math.max(0, Math.min(document.documentElement.scrollHeight - innerHeight, y - innerHeight * 0.38));
+  const at = performance.now(), want = Math.max(0, Math.min(document.documentElement.scrollHeight - innerHeight, y - eye()));
   if (!drift) drift = { y: scrollY, v: 0, at };
   // A spring without bounce: it sets off and arrives gently.
   const gone = Math.min(0.05, (at - drift.at) / 1000);
@@ -877,7 +978,7 @@ function glide(t, paused) {
     const y = top + scrollY + (height - pad) * Math.min(1, t / Math.max(1, player.length - offset()));
     // The place is only a guess, so a reader who scrolls knows better: carry on from there.
     if (away) {
-      lead = scrollY + innerHeight * 0.38 - y;
+      lead = scrollY + eye() - y;
       if (Date.now() - scrolledAt < 1500) return;
       rejoin();
     }
@@ -902,7 +1003,8 @@ function playing(on) {
   const was = wasPlaying;
   wasPlaying = on;
   document.body.classList.toggle("playing", on);
-  if (on !== was && song) measure();
+  if (on !== was && song) { foldPanel(); measure(); }
+  if (was && !on && song && clear && scrollY > sizes.head && !$("view-chords").hidden) put(scrollY - sizes.head); // the bar at the top is back and moves the video down, so the words go with it
   $("play").setAttribute("aria-label", on ? "Pause" : "Play");
 }
 function changed() {
@@ -916,13 +1018,14 @@ function pressPlay() {
   if (!player?.paused) return player?.pause();
   player.play();
   // Some phones only start a video that was tapped itself.
-  const mine = player;
+  const mine = player, from = mine.time;
   clearTimeout(stuck);
   if (mode === "video") stuck = setTimeout(() => {
-    if (player !== mine || !mine.paused || mine.time > 0 || lining) return;
+    if (player !== mine || !mine.paused || mine.time > from || lining) return;
     $("source").replaceChildren(el("span", "", "Tap the video itself to start it."));
     $("source").classList.add("need");
     $("source").hidden = false;
+    foldPanel();
     measure();
   }, 3000);
 }

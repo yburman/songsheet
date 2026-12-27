@@ -197,8 +197,8 @@
   </section>
   <section id="view-strum" role="tabpanel" aria-labelledby="tab-strum" hidden></section>
   <button id="follow" class="pill on" type="button" hidden>Back to where it's playing</button>
+  <div id="video" hidden><div id="screen"></div><button id="grip" type="button" aria-label="Move the video to another corner"></button></div>
   <footer>
-    <div id="video" hidden></div>
     <div id="source" hidden></div>
     <div id="pulse"><div id="count" aria-hidden="true"></div><span id="coming"></span></div>
     <div class="track" id="track"><span id="now">0:00</span><input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Position in song"><span id="total"></span></div>
@@ -211,6 +211,7 @@
       <button id="leave" class="ctl" type="button">Exit</button>
     </div>
     <button id="away" class="plain" type="button" hidden></button>
+    <button id="fold" class="icon" type="button"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
   </footer>
 </div>
 <p id="finished" role="status" hidden><b>Finished</b> <span id="finished-about"></span></p>
