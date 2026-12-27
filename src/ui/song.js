@@ -1,9 +1,12 @@
 // The song page: chords over lyrics, strumming, capo, key and playback.
 import { bookChart, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords } from "../chart.js";
 import { canSeparate } from "../analysis/index.js";
+import { findKey } from "../analysis/chords.js";
 import { isHebrew, rightPassages } from "../analysis/passages.js";
 import * as library from "../data/library.js";
 import { fetchRecording, news as arrivals, waiting } from "../data/recordings.js";
+import { SITE } from "../data/lrclib.js";
+import { missing } from "../data/realwords.js";
 import { news as lessons } from "../data/spread.js";
 import { unlearn } from "../learn.js";
 import { canFlip, flip, LONGEST_PASTE, pastedChart, readPaste, siteName } from "../songbook/pasted.js";
@@ -42,6 +45,7 @@ export async function openSong(id, { addRecording, forget }) {
   removeSong = forget;
   chart = song.chart;
   view = { capo: 0, shift: 0, simple: false, ...chart.view };
+  if (isTimed(chart) && !chart.book) chart.key = findKey(chart.chords); // how it is worked out got better since some songs were saved
   delete view.show; // every song opens on its chords, with the tab one tap away
   loop = null;
   const sound = await library.getAudio(id).catch(() => null);
@@ -57,7 +61,22 @@ export async function openSong(id, { addRecording, forget }) {
   if (expected()) bring(); else usePlayer(best());
   chordsAt = 0;
   put(0);
-  lookForPassages(song);
+  lookForPassages(song).then(() => lookForWords(song));
+}
+
+/** Songs saved without a name or with misheard words get their real ones when they are opened. */
+async function lookForWords(mine) {
+  if (mine !== song) return;
+  try {
+    const found = await missing({ ...song, chart });
+    if (!found || mine !== song) return;
+    if (found.title) Object.assign(song, { title: found.title, artist: found.artist });
+    if (found.lyrics !== undefined) chart.looked = true;
+    if (found.lyrics) Object.assign(chart, { lyrics: found.lyrics, lyricsFrom: SITE });
+    names();
+    if (found.lyrics) steadily(relay);
+    saveSoon();
+  } catch (e) { console.warn("looking up words", e); } // tried again next time
 }
 
 /** Hebrew songs heard before the app knew the prayer book get their prayers and verses put right when they are opened. */
@@ -110,10 +129,13 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) saveN
 
 /* ---------- Drawing ---------- */
 
-function head() {
-  document.title = `${song.title} ${hasChords(chart) ? "chords" : "tab"}`;
+function names() {
   $("title").textContent = song.title;
   $("by").textContent = [song.artist, isTimed(chart) && `${Math.round(chart.bpm)} bpm`].filter(Boolean).join(", ");
+}
+function head() {
+  document.title = `${song.title} ${hasChords(chart) ? "chords" : "tab"}`;
+  names();
   $("total").textContent = clock(chart.duration);
   $("seek").max = chart.duration;
   $("seek").value = 0;
@@ -414,23 +436,29 @@ function chordTag(i) {
 function drawSheet() {
   marks = [];
   const tags = (list) => list.map(chordTag).filter(Boolean), sung = sheet.some((r) => r.type === "lyric");
+  const toLeft = (words) => /[\u0590-\u08ff]/.test(words.map((w) => w.w).join("")), sungRows = sheet.filter((r) => r.type === "lyric");
+  const usual = sungRows.filter((r) => toLeft(r.words)).length > sungRows.length / 2 ? "rtl" : "ltr"; // chords between the lines run the same way as the lines
   rows = sheet.map((r, i) => {
     const row = el("div", "row");
     if (r.type === "inst") {
       row.classList.add("inst");
+      row.dir = usual;
       const t = tags(r.tail);
       if (!t.length) row.hidden = true;
       if (r.name) row.append(el("small", "", r.name));
       else if (r.name === undefined && sung && sheet[i - 1]?.type !== "inst") row.append(el("small", "", i ? "Instrumental" : "Intro"));
       row.append(...t);
     } else {
-      row.dir = /[\u0590-\u08ff]/.test(r.words.map((w) => w.w).join("")) ? "rtl" : "ltr";
+      row.dir = toLeft(r.words) ? "rtl" : "ltr";
       const chorded = r.words.some((w) => w.c.some((c) => shown[c])) || r.tail.some((c) => shown[c]);
-      for (const w of r.words) {
-        const word = el("span", "word");
-        if (chorded) word.append(el("span", "over", ...tags(w.c)));
-        word.append(el("span", "", w.w));
-        row.append(word);
+      const above = r.words.map((w) => tags(w.c));
+      for (let k = 0; k < r.words.length; k++) {
+        const word = el("span", "word", el("span", "", r.words[k].w));
+        if (!chorded) { row.append(word); continue; }
+        const over = el("span", "over", ...above[k]), group = el("span", "group", over, word);
+        // A chord may reach over the next word when that has none of its own, so that a wide chord doesn't tear the line apart.
+        if (above[k].length && above[k + 1]?.length === 0) group.append(el("span", "word", el("span", "", r.words[++k].w)));
+        row.append(group);
       }
       const t = tags(r.tail);
       if (t.length) row.append(el("span", "tail", ...t));

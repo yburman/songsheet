@@ -124,9 +124,9 @@ const jobs = {
     return r && { ...r, other: other && (await read.fit(last, language, other)) };
   },
   /** How well each of several texts fits the piece of sound from before. */
-  async fits({ language, texts }, progress) {
+  async fits({ texts }, progress) {
     const read = await reading(null, progress), out = [];
-    for (const t of texts) out.push(await read.fit(last, language, t));
+    for (const { text, language } of texts) out.push(await read.fit(last, language, text));
     return out;
   },
 };

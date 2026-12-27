@@ -108,8 +108,10 @@ export function findKey(chords) {
     let score = 0;
     chords.forEach((c, i) => {
       const d = c.end - c.start, step = (c.root - major + 12) % 12, kind = kindOf(c.q);
+      const lead = minor && step === 4 && kind === "M"; // the chord that pulls home, which belongs to nearly every song in a minor key
       if (home[step] === kind) score += d;
-      else if (home[step] || (minor && step === 4 && kind === "M")) score += 0.4 * d;
+      else if (lead) score += 0.8 * d;
+      else if (home[step]) score += 0.4 * d;
       if (c.root === tonic && (kind === "m") === minor) score += (i === 0 || i === chords.length - 1 ? 0.75 : 0.25) * d;
     });
     if (score > best.score) best = { score, tonic, minor };

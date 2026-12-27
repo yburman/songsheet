@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import { path, pieceFrom } from "../src/analysis/follow.js";
 import { singAlong } from "../src/analysis/singalong.js";
 import { likeness, rank } from "../src/data/lrclib.js";
+import { hears, languageHere } from "../src/analysis/words.js";
+import { moved, parseLyrics } from "../src/analysis/lyrics.js";
+import { buildSheet } from "../src/analysis/sheet.js";
 import { shiftAt } from "../src/analysis/drift.js";
-import { decode } from "../src/analysis/chords.js";
+import { decode, findKey } from "../src/analysis/chords.js";
 
 const lines = Array.from({ length: 30 }, (_, i) => ({ t: 10 + 5 * i, text: `one${i} two${i} three${i}` }));
 const WRONG = -5, RIGHT = -1.5;
@@ -19,7 +22,7 @@ function singer(sung, length) {
     until: async (t) => ({ length: Math.min(t, length), over: t >= length }),
     ask: async (job, { lines: some, other, texts }) => {
       if (job === "language") return "en";
-      if (job === "fits") return texts.map((t) => fit(t.split(" ")));
+      if (job === "fits") return texts.map((t) => fit(t.text.split(" ")));
       const words = some.flatMap((l) => l.words), limits = some.flatMap((l) => l.words.map(() => [l.from, l.to]));
       return { times: words.map((w, i) => Math.min(limits[i][1], Math.max(limits[i][0], (at.get(w) ?? from) - from))), fit: fit(words), other: other && fit(other.split(" ")) };
     },
@@ -72,6 +75,48 @@ test("looked up lyrics have to be of the same song", () => {
   const wanted = { title: "Yellow (Official Video)", artist: "Coldplay", duration: 267 };
   assert.deepEqual(rank([row(1, "Yellow", "Coldplay", 300), row(2, "Yellow", "Coldplay", 266), row(3, "Fix You", "Coldplay", 267), row(4, "Yellow Submarine", "The Beatles", 160)], wanted).map((r) => r.id), [2, 1]);
   assert.deepEqual(rank([{ ...row(1, "Yellow", "Coldplay", 267), plainLyrics: null }, { ...row(2, "Yellow", "Coldplay", 267), instrumental: true }], wanted), []);
+});
+
+test("lyrics in the song's own letters come before spelled out and translated ones", () => {
+  const row = (id, words, duration = 180) => ({ id, trackName: "Michelle", artistName: "Noam Bettan", duration, syncedLyrics: `[00:01.00] ${words}`, plainLyrics: words });
+  const rows = [row(1, "shalom lekha / hello to you"), row(2, "shalom lekha"), row(3, "שלום לך\nbonjour à toi", 200)];
+  assert.deepEqual(rank(rows, { title: "Michelle", artist: "Noam Bettan", duration: 180 }).map((r) => r.id), [3, 2, 1]);
+});
+
+test("a song that changes its language is followed line by line", async () => {
+  const mixed = lines.map((l, i) => ({ ...l, text: i % 10 < 5 ? `שיר${i} אור${i} לב${i}` : l.text })), asked = [], sing = singer(mixed, 170);
+  const found = await singAlong(mixed, { ...sing, language: "he", ask: (job, i) => { if (job === "follow") asked.push([i.lines.flatMap((l) => l.words).filter((w) => /[א-ת]/.test(w)).length / i.lines.flatMap((l) => l.words).length, i.language]); return job === "language" ? "fr" : sing.ask(job, i); } });
+  assert.equal(found.lines.length, 30);
+  assert.ok(asked.every(([hebrew, l]) => hebrew === 0.5 || l === (hebrew > 0.5 ? "he" : "fr")), JSON.stringify(asked));
+});
+
+test("the chord that pulls home doesn't hide a minor key", () => {
+  const E = { root: 3, q: "m" }, A = { root: 8, q: "m" }, B = { root: 10, q: "" }, song = [E, A, B, E, A, B, { root: 6, q: "" }, { root: 11, q: "" }, A, E, { root: 11, q: "" }, A, B];
+  assert.deepEqual(findKey(song.map((c, i) => ({ ...c, start: 2 * i, end: 2 * i + 2 }))), { tonic: 3, minor: true });
+});
+
+test("looked up lyrics are moved to where they were heard, and those of another song turned down", () => {
+  const words = "amber boats carry seven lanterns over quiet water while morning gulls dance beyond tall harbour walls under copper clouds tonight".split(" ");
+  const text = Array.from({ length: 10 }, (_, i) => `[00:${String(4 * i + 2).padStart(2, "0")}.00] ${words[2 * i]} ${words[2 * i + 1]} ${words[(2 * i + 7) % 20]}`).join("\n");
+  const heard = parseLyrics(text).flatMap((l) => l.text.split(" ").map((w, i) => ({ w, t: l.t + 11 + 0.4 * i, e: l.t + 11.3 + 0.4 * i }))).filter((_, i) => i % 4 !== 1);
+  assert.match(moved(text, heard, 45), /^\[00:13\.\d\d\] amber boats/);
+  assert.equal(moved(text, heard, 45).split("\n").length, 8); // the last two come after the end
+  assert.equal(moved(text, "zig fum bol tak rev mip dug hex vok nim pas lor".split(" ").map((w, i) => ({ w, t: 3 * i, e: 3 * i + 1 })), 45), null);
+});
+
+test("a line of a song can be in another language, when that is clear", () => {
+  assert.equal(languageHere({ fr: 0.3, he: 0.65 }, "fr"), "he");
+  assert.equal(languageHere({ fr: 0.3, en: 0.7 }, "fr"), "fr");
+  assert.equal(languageHere({ fr: 0.05, en: 0.95 }, "fr"), "en");
+  assert.ok(hears("cohere-large", "fr") && !hears("cohere-large", "he") && hears("hebrew", "he") && !hears("hebrew", "fr") && hears("whisper-small", "he"));
+});
+
+test("a chord just before a word belongs to that word, and a word dragged over an interlude doesn't take its chords", () => {
+  const beats = Array.from({ length: 80 }, (_, i) => i / 2), at = (start) => ({ start, end: start + 1, root: 0, q: "", bass: 0 });
+  const line = (t, e) => ({ words: [{ w: "one", t, e: t + 1 }, { w: "two", t: t + 1, e }] });
+  const rows = buildSheet([line(2, 20), line(30, 32)], [at(2.85), at(10), at(12), at(14)], beats, 40);
+  assert.deepEqual(rows[0].words.map((w) => w.c), [[], [0]]);
+  assert.deepEqual(rows[1], { type: "inst", start: 10, end: 30, tail: [1, 2, 3] });
 });
 
 test("no chord is only believed when it is much likelier", () => {

@@ -3,26 +3,26 @@ import { Problem, RATE, SPEECH_RATE, forSpeech, quietest } from "./audio.js";
 import { ENOUGH, WINDOW, patch, slip, vote, worthAnother } from "./agree.js";
 import { beatPiece, joinBeats } from "./beatnet.js";
 import { FRAME, OUT, pieceAt, unsure } from "./chords.js";
-import { cut as cancelled, helper, pool, spare, stopped } from "./helper.js";
+import { cut as cancelled, helper, pool, spare, stopped, strong } from "./helper.js";
 import { chordModel, musicFiles } from "./runtime.js";
 import { isHebrew, rightPassages } from "./passages.js";
 import { singAlong } from "./singalong.js";
 import { stretcher } from "./stretch.js";
 import { vocoder } from "./vocoder.js";
-import { earsFor, mostLikely } from "./words.js";
+import { earsFor, hears, languageHere, mostLikely } from "./words.js";
 
 const HOP = 512, LEAD = 44; // frames of sound given before and after each piece, so no note is cut
 const BEHIND = 15; // seconds of work on the words that are worth waiting for
 const TUNED = 20; // seconds of sound for telling how the instruments are tuned
-const LONGEST_LINE = 26; // seconds of singing handed over at once
+const LONGEST_LINE = 26, MIXED_LINE = 14; // seconds of singing handed over at once, less when the song changes its language
 
 const SAMPLE = 25, SAMPLES = 4; // seconds, and how many of them, listened to for telling the language
 
 // A video played at double speed loses some of its sound. Words heard three ways, slowed down fully, not at all and partly,
 // come out wrong in different places, so a vote among them beats each one alone (see agree.js).
 const TEMPOS = [2, 1.5];
-const AGAIN = { words: 0.3, chords: 0.1, lost: 0.45 }; // of the song, at most, is heard again at normal speed: less when the words are known, more when the chords are a mess
-const UNCLEAR = 1, LOST = { much: 1.5, most: 1.4, after: 90 }; // how unsure of its chords a part, or a whole song after so many seconds, may be (see chords.js)
+const AGAIN = { words: 0.3, chords: 0.3, lost: 0.45 }; // of the song, at most, is heard again at normal speed: more when the chords are a mess
+const UNCLEAR = 0.4, LOST = { much: 1.5, most: 1.4, after: 90 }; // how unsure of its chords a part, or a whole song after so many seconds, may be (see chords.js)
 const PATIENCE = 0.08; // of the song's length may be spent at the end on second opinions that didn't fit in while it played
 
 /** Sound that is still arriving, in an array that doubles when full. */
@@ -41,7 +41,8 @@ function tape() {
 
 /**
  * `language` is a code, "auto" to find out from the singing, or null to skip the words. `known` may promise { lines: [{ t, text }], language? },
- * the song's own words with the time of each line. They are followed through the song, and if they don't belong to it, it is listened to as usual.
+ * others? }, the song's own words with the time of each line, and other words with
+ * the same name to try if those don't fit. They are followed through the song, and if they don't belong to it, it is listened to as usual.
  */
 export function startHearing({ language, known = null, signal }) {
   const helpers = [], stop = () => helpers.forEach((h) => h.stop());
@@ -124,13 +125,26 @@ export function startHearing({ language, known = null, signal }) {
   }
 
   /* Words */
-  const lines = []; // { from, to, hearings, wait }, the places counted in samples
-  const needed = [], extra = []; // what the speech model still has to hear: what is needed, and second opinions
-  let ears = null, cut = 0, wordsFailed = false, fetched = 0, wordsDone = 0, slow = false, told = null, model = null, working = false, pace = null, opinions = true;
+  const lines = []; // { from, to, hearings, wait, language, away }, the places counted in samples; `away` is for another model than the usual one
+  const needed = [], extra = [], elsewhere = []; // what the speech model still has to hear: what is needed, second opinions, and what only another model can write down
+  let ears = null, cut = 0, wordsFailed = false, fetched = 0, wordsDone = 0, slow = false, told = null, model = null, working = false, busy = null, pace = null;
+  let longest = LONGEST_LINE, teller = null; // how long a line may be, and the small model that tells languages
+  let found = false, tellFound; // whether the song's usual language is known by now
+  const languageFound = new Promise((go) => { tellFound = go; });
   const fixes = [];
   const speechWorker = () => hire(() => new Worker(new URL("./lyrics.worker.js", import.meta.url), { type: "module" }));
   async function openEars() {
-    language = language === "auto" ? await findLanguage() : language;
+    if (language === "auto" || strong()) teller = speechWorker();
+    if (language === "auto") language = await findLanguage();
+    found = true;
+    tellFound();
+    cutLines();
+    const { h, kind } = await open(language);
+    model = kind;
+    return h;
+  }
+  /** Opens the best model for a language that works on this device. */
+  async function open(language) {
     const kinds = earsFor(language);
     for (const kind of kinds) {
       const h = kind === "parakeet" ? hire(() => new Worker(new URL("./singing.worker.js", import.meta.url), { type: "module" })) : speechWorker();
@@ -138,8 +152,7 @@ export function startHearing({ language, known = null, signal }) {
         fetched = 0;
         slow = !!(await h.ask("load", { kind }, { onProgress: (f) => { fetched = Math.min(f, 1); } })).slow;
         fetched = 1;
-        model = kind;
-        return h;
+        return { h, kind };
       } catch (e) {
         h.stop();
         if (kind === kinds.at(-1) || signal?.aborted) throw e;
@@ -151,15 +164,17 @@ export function startHearing({ language, known = null, signal }) {
   async function findLanguage() {
     const need = SAMPLE * SAMPLES * RATE;
     if (!over && y.length < need) await new Promise((go) => { told = go; });
-    const h = speechWorker(), size = SAMPLE * RATE, heard = [];
+    const size = SAMPLE * RATE, heard = [];
     try {
       const count = Math.max(1, Math.min(SAMPLES, Math.floor(y.length / size))), step = count > 1 ? (y.length - size) / (count - 1) : 0;
       for (let i = 0; i < count; i++) {
         const from = Math.round(i * step);
-        heard.push(await h.ask("tell", { audio: await forSpeech(y.cut(from, from + size)) }));
+        heard.push(await teller.ask("tell", { audio: await forSpeech(y.cut(from, from + size)) }));
       }
-      return mostLikely(heard);
-    } finally { h.stop(); }
+      const usual = mostLikely(heard);
+      if (heard.some((p) => languageHere(p, usual) !== usual)) longest = MIXED_LINE;
+      return usual;
+    } finally { if (!strong()) { teller.stop(); teller = null; } }
   }
   /* Words that are known already */
   let along = null, sung = null, ended = null; // the following, what came of it, and what waits for the sound to end
@@ -171,17 +186,18 @@ export function startHearing({ language, known = null, signal }) {
     const k = await known;
     if (!k) return null;
     if (!k.lines?.length) { if (language === "auto" && k.language) language = k.language; return null; }
-    const h = speechWorker(), asked = language;
+    const h = speechWorker(), asked = language, sing = (k) => singAlong(k.lines, {
+      ask: (job, input) => h.ask(job, input, { onProgress: (f) => { fetched = Math.min(f, 1); } }).then((r) => { fetched = 1; return r; }),
+      sound: (from, to) => forSpeech(y.cut(Math.round(from * RATE), Math.round(to * RATE))),
+      until: (t) => new Promise((go) => { waits.push({ t, go }); arrived(); }),
+      language: language === "auto" ? k.language ?? null : language,
+      onWord: (t) => { wordsDone = t; },
+    });
     try {
-      const found = await singAlong(k.lines, {
-        ask: (job, input) => h.ask(job, input, { onProgress: (f) => { fetched = Math.min(f, 1); } }).then((r) => { fetched = 1; return r; }),
-        sound: (from, to) => forSpeech(y.cut(Math.round(from * RATE), Math.round(to * RATE))),
-        until: (t) => new Promise((go) => { waits.push({ t, go }); arrived(); }),
-        language: language === "auto" ? k.language ?? null : language,
-        onWord: (t) => { wordsDone = t; },
-      });
-      if (!found) language = asked;
-      return found;
+      // The first words may be of another song with the same name.
+      for (const one of [k, ...(k.others ?? [])]) { const right = await sing(one); if (right) return right; }
+      language = asked;
+      return null;
     } finally { h.stop(); }
   }
   function listenInstead() {
@@ -190,7 +206,6 @@ export function startHearing({ language, known = null, signal }) {
     ears = openEars();
     ears.catch(() => { wordsFailed = true; });
     moreWords();
-    if (over) { if (y.length > cut) line(y.length); trim(); }
   }
   if (language && known) {
     along = follow().catch((e) => { if (!signal?.aborted) console.warn("following the words", e); return null; }).then((r) => {
@@ -203,48 +218,84 @@ export function startHearing({ language, known = null, signal }) {
     ears = openEars();
     ears.catch(() => { wordsFailed = true; });
   }
+  /** Has a model listen to one of the pieces that were asked for. */
+  async function listenTo(h, { sound, start, tempo, done, fail }, language) {
+    try {
+      const audio = await forSpeech(sound()), begun = performance.now();
+      const heard = await h.ask("listen", { audio, start: 0, language }, { onProgress: (p) => { slow = p.slow; model = p.kind; } });
+      pace = (performance.now() - begun) / 1000 / (audio.length / SPEECH_RATE);
+      done(heard.map((w) => ({ w: w.w, t: start + w.t * tempo, e: start + w.e * tempo })));
+    } catch (e) { fail(e); }
+  }
   /** Works through what there is to hear, one piece at a time. Second opinions wait until nothing else does. */
   async function work() {
-    if (working) return;
     working = true;
     try {
       const h = await ears;
       for (let task; (task = needed.shift() ?? extra.shift()); ) {
-        const { sound, start, tempo, done, fail } = task, audio = await forSpeech(sound()), begun = performance.now();
-        try {
-          const heard = await h.ask("listen", { audio, start: 0, language }, { onProgress: (p) => { slow = p.slow; model = p.kind; } });
-          pace = (performance.now() - begun) / 1000 / (audio.length / SPEECH_RATE);
-          done(heard.map((w) => ({ w: w.w, t: start + w.t * tempo, e: start + w.e * tempo })));
-        } catch (e) { fail(e); }
+        const here = await task.language;
+        if (hears(model, here)) await listenTo(h, task, here);
+        else if (task.tempo === 1) { if (task.line) task.line.away = true; elsewhere.push({ ...task, language: here }); }
+        else task.fail(new Error("another model's work"));
       }
     } catch (e) { for (const t of [...needed.splice(0), ...extra.splice(0)]) t.fail(e); } finally { working = false; }
   }
+  const drained = async () => { while (working || needed.length || extra.length) await busy; };
+  /** The lines that the usual model can't write down, once it has nothing left to do. Two large models at once might not fit. */
+  async function hearElsewhere() {
+    await drained();
+    if (!elsewhere.length) return;
+    (await ears).stop();
+    const usual = model;
+    while (elsewhere.length) {
+      try {
+        const { h, kind } = await open(elsewhere[0].language);
+        for (const t of elsewhere.splice(0)) if (hears(kind, t.language)) await listenTo(h, t, t.language); else elsewhere.push(t);
+        h.stop();
+      } catch (e) { for (const t of elsewhere.splice(0)) t.fail(e); }
+    }
+    model = usual;
+  }
   /** Asks for the words in a piece of sound that is `tempo` times faster than the song. */
-  function hear(list, sound, start, tempo, seconds) {
-    const words = new Promise((done, fail) => list.push({ sound, start, tempo, seconds, done, fail }));
+  function hear(list, sound, start, tempo, seconds, language, line = null) {
+    const words = new Promise((done, fail) => list.push({ sound, start, tempo, seconds, language, line, done, fail }));
     words.catch(() => {});
-    work();
+    if (!working) busy = work();
     return words;
+  }
+  /** The language of a part of the song, which now and then isn't the usual one. */
+  async function tongue(from, to) {
+    if (!teller) return language;
+    try {
+      const here = languageHere(await teller.ask("tell", { audio: await forSpeech(y.cut(from, Math.min(to, from + SAMPLE * RATE))) }), language);
+      if (here !== language) longest = MIXED_LINE;
+      return here;
+    } catch { return language; }
   }
   function line(to) {
     const from = cut;
     cut = to;
     if (to - from < RATE / 2) return;
-    const seconds = (to - from) / RATE, start = from / RATE, one = { from, to, hearings: [] };
-    one.wait = [hear(needed, () => y.cut(from, to), start, 1, seconds).then((w) => { one.hearings[0] = w; wordsDone = to / RATE; })];
+    const seconds = (to - from) / RATE, start = from / RATE, one = { from, to, hearings: [], language: tongue(from, to), away: false };
+    one.wait = [hear(needed, () => y.cut(from, to), start, 1, seconds, one.language, one).then((w) => { one.hearings[0] = w; wordsDone = to / RATE; })];
     // At other speeds than double nothing shows that second opinions help.
     if (speed >= 2) TEMPOS.forEach((tempo, i) => {
       const sound = () => { const x = raw.cut(Math.round(from / speed), Math.round(to / speed)); return tempo === speed ? x : stretcher(speed / tempo, RATE).push(x); };
-      one.wait.push(hear(extra, sound, start, tempo, seconds / tempo).then((w) => { one.hearings[i + 1] = w; }, () => {}));
+      one.wait.push(hear(extra, sound, start, tempo, seconds / tempo, one.language).then((w) => { one.hearings[i + 1] = w; }, () => {}));
     });
     one.wait.forEach((p) => p.catch(() => {}));
     lines.push(one);
   }
+  /** Hands out the singing line by line, as soon as the language is known. */
+  function cutLines() {
+    if (!ears || !found) return;
+    while (y.length - cut >= longest * RATE) line(cut + quietest(y.all.subarray(cut, cut + longest * RATE), RATE));
+    if (over) { if (y.length > cut) line(y.length); trim(); }
+  }
   function moreWords() {
     arrived();
-    if (!ears) return;
     if (over || y.length >= SAMPLE * SAMPLES * RATE) told?.();
-    while (y.length - cut >= LONGEST_LINE * RATE) line(cut + quietest(y.all.subarray(cut, cut + LONGEST_LINE * RATE), RATE));
+    cutLines();
   }
   /** Leaves out second opinions that would keep someone waiting: the last ones asked for go first. */
   const left = () => (pace ?? 1) * [...needed, ...extra].reduce((n, t) => n + t.seconds, 0); // seconds of work
@@ -257,10 +308,9 @@ export function startHearing({ language, known = null, signal }) {
     if (over) return;
     over = true;
     more();
-    arrived();
-    if (ears) { moreWords(); if (y.length > cut) line(y.length); trim(); }
+    moreWords();
   }
-  const settled = () => lines.map((l) => vote(l.hearings.filter(Boolean)));
+  const settled = () => lines.map((l) => l.hearings.filter(Boolean)).filter((h) => h.length).map(vote);
 
   async function finish(onStep) {
     onStep("Listening for chords", 0.05);
@@ -277,6 +327,8 @@ export function startHearing({ language, known = null, signal }) {
     if (language) {
       const timer = setInterval(() => onStep(fetched < 1 ? "Downloading the lyrics model (first time only)" : slow ? "Listening to the words. This browser offers no fast graphics chip, so it can take a while" : along ? "Finding when each word is sung" : "Listening to the words", 0.5 + (fetched < 1 ? 0.2 * fetched : 0.2 + (0.3 * wordsDone * RATE) / y.length)), 200);
       await ended;
+      await ears?.catch(() => {});
+      if (ears) await hearElsewhere().catch(() => {});
       const results = await Promise.allSettled([ears, ...lines.flatMap((l) => l.wait), ...fixes]);
       clearInterval(timer);
       const failed = results.find((r) => r.status === "rejected");
@@ -340,11 +392,12 @@ export function startHearing({ language, known = null, signal }) {
       music.total = total;
       const { all: chords, much } = clarity(0, total), doubts = chords.map((d) => ({ t: d.t, much: ((ENOUGH / WINDOW) * d.much) / UNCLEAR }));
       // A device that is far behind with the words goes on with them while the unclear chords are played again.
+      if (ears) await Promise.race([languageFound, ears.catch(() => {})]);
       if (ears && left() < BEHIND) {
-        await Promise.all(lines.flatMap((l) => l.wait)).catch(() => {});
+        await drained();
         // A device too slow to have compared anything is too slow to listen to the words again too.
-        const compared = lines.filter((l) => l.hearings.filter(Boolean).length > 1).reduce((n, l) => n + l.to - l.from, 0);
-        rehear = !wordsFailed && compared >= 0.8 * y.length;
+        const length = (list) => list.reduce((n, l) => n + l.to - l.from, 0), mine = lines.filter((l) => !l.away);
+        rehear = !wordsFailed && mine.length > 0 && length(mine.filter((l) => l.hearings.filter(Boolean).length > 1)) >= 0.8 * length(mine);
         if (rehear) doubts.push(...settled().flatMap((s) => s.doubts));
       }
       if (signal?.aborted) return [];
@@ -359,12 +412,13 @@ export function startHearing({ language, known = null, signal }) {
       const chords = repair(from, to, x, at);
       chords.catch(() => {});
       repairs.push(chords);
-      if (!rehear) return late;
+      const there = lines.filter((l) => l.to > from * RATE && l.from < to * RATE);
+      if (!rehear || there.some((l) => l.away)) return late;
       for (let a = 0, b; a < x.length; a = b) {
         const left = x.subarray(a);
         b = left.length > LONGEST_LINE * RATE ? a + quietest(left.subarray(0, LONGEST_LINE * RATE), RATE) : x.length;
         const part = x.slice(a, b);
-        parts.push(hear(needed, () => part, at + a / RATE, 1, (b - a) / RATE));
+        parts.push(hear(needed, () => part, at + a / RATE, 1, (b - a) / RATE, there.find((l) => l.to > (at + (a + b) / 2 / RATE) * RATE)?.language ?? language));
       }
       const fix = Promise.all(parts).then((again) => ({ from, to, again: again.flat() }));
       fix.catch(() => {});

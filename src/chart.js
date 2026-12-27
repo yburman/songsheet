@@ -5,6 +5,7 @@
 // turned that down. `raw` then keeps what was heard before: { heard, chords, book } (see learn.js).
 // `model` wrote down the words. `passages` is the part of them that came from a prayer or the Bible, once that was looked for.
 // `lyricsFrom` names the website that the words were looked up on, when nobody typed them.
+// `looked` is there once that website had words for this song, whether they fitted or not.
 // `tab` is a guitar tab kept beside the chords: { source: "pasted" | "ai", text }. A song can have a tab and no chords at all.
 // `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
 // `checked` tells whether the database chart's key matches the real recording's, the only sign that it belongs to the song.

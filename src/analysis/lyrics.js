@@ -4,24 +4,30 @@ import { spoken, swap, worth } from "./texts.js";
 const token = (w) => w.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "");
 const clean = (x) => Math.round(x * 1000) / 1000;
 
-/** Break a long run of heard words into singable lines: at pauses, at the end of a sentence, and where a capital starts a new one. */
-export function toLines(words, longest = 9) {
-  const lines = [], starts = (w) => /^\p{Lu}/u.test(w) && !/^I\b/.test(w); // "I" and "I'm" are capitals anywhere
-  let cur = [];
-  const close = (n = cur.length) => { lines.push({ words: cur.slice(0, n) }); cur = cur.slice(n); };
-  for (const w of words) {
-    if (!token(w.w)) continue;
-    const last = cur.at(-1), gap = last ? w.t - last.e : 0;
-    if (last && (gap > 0.7 || (cur.length >= 4 && (/[.?!,]$/.test(last.w) || (starts(w.w) && gap > 0.1))))) close();
-    else if (cur.length >= longest) {
-      // Nothing marks the end of the line, so breathe at the longest pause, leaving at least three words on either side.
-      let at = cur.length, most = gap + 0.05;
-      for (let i = 3; i <= cur.length - 3; i++) { const pause = cur[i].t - cur[i - 1].e; if (pause > most) { most = pause; at = i; } }
-      close(at);
+const WIDTH = 28, FULL = 36, REST = 4; // letters in a good line, and the most that fit on a phone; seconds of silence that always end a line
+/**
+ * Breaks a long run of heard words into singable lines of about the same length. Each break is worth more the longer the singer pauses there, and
+ * after a comma, the end of a sentence or before a capital. All breaks are weighed together, so one pause for breath doesn't leave a word on its own.
+ */
+export function toLines(words) {
+  const list = words.filter((w) => token(w.w)), n = list.length, starts = (w) => /^\p{Lu}/u.test(w) && !/^I\b/.test(w); // "I" and "I'm" are capitals anywhere
+  const size = [0];
+  for (const w of list) size.push(size.at(-1) + w.w.length + 1);
+  const gap = (i) => list[i].t - list[i - 1].e; // the pause before word `i`
+  const worth = (i) => 1.6 * Math.min(1.5, Math.max(0, gap(i))) + (/[.?!]["”']?$/.test(list[i - 1].w) ? 1.3 : /[,;:]$/.test(list[i - 1].w) ? 0.5 : 0) + (starts(list[i].w) ? 0.8 : 0);
+  const uneven = (from, to) => { const l = size[to] - size[from] - 1; return ((l - WIDTH) / (l < WIDTH ? 14 : 9)) ** 2 + (l > FULL ? 2 : 0); };
+  const best = [0], back = [0];
+  for (let to = 1; to <= n; to++) {
+    best[to] = Infinity;
+    for (let from = to - 1; from >= 0; from--) {
+      const cost = best[from] + uneven(from, to) - (from ? worth(from) : 0);
+      if (cost < best[to]) { best[to] = cost; back[to] = from; }
+      if (from && gap(from) >= REST) break;
+      if (size[to] - size[from] > 3 * FULL) break;
     }
-    cur.push(w);
   }
-  if (cur.length) close();
+  const lines = [];
+  for (let to = n; to > 0; to = back[to]) lines.unshift({ words: list.slice(back[to], to) });
   return lines;
 }
 
@@ -178,6 +184,27 @@ export function align(known, heard, duration) {
     lines: lines.map((l) => ({ words: l.words.map((w) => ({ w: w.w, t: clean(w.t), e: clean(w.e) })) })),
     timing: matched ? "words" : stamped ? "lines" : "rough",
   };
+}
+
+const STEADY = 2, MOST = 0.5; // seconds a line may be off, and how many of the lines may not be
+/**
+ * Looked up lyrics with times, moved to where the words were heard, or null when they aren't the words of this recording. In the right ones, the
+ * lines that sound like something heard are all off by the same amount. Lines after the end of the recording are left out.
+ */
+export function moved(text, heard, duration) {
+  const known = parseLyrics(text);
+  if (!known.length || known[0].t === null || !heard.length) return null;
+  const words = known.map((l) => l.text.split(/\s+/)), places = place(letters(words.flat()), letters(heard.map((x) => x.w)), heard).out, off = [];
+  let n = 0;
+  for (const [i, l] of known.entries()) {
+    const first = places.slice(n, n + words[i].length).findIndex(Boolean);
+    if (first >= 0 && first < 3) off.push(places[n + first].t - 0.3 * first - l.t);
+    n += words[i].length;
+  }
+  const shift = [...off].sort((a, b) => a - b)[off.length >> 1], right = off.filter((o) => Math.abs(o - shift) < STEADY).length;
+  if (right < 5 || right < MOST * off.length || right < 0.25 * known.length) return null;
+  const stamp = (t) => `[${String(Math.floor(t / 60)).padStart(2, "0")}:${(t % 60).toFixed(2).padStart(5, "0")}]`;
+  return known.map((l) => ({ ...l, t: l.t + shift })).filter((l) => l.t >= 0 && l.t < duration - 1).map((l) => `${stamp(l.t)} ${l.text}`).join("\n");
 }
 
 const PAUSE = 5; // seconds: nobody rests that long inside a line

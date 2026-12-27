@@ -1,6 +1,7 @@
 // Goes through a song whose words were looked up or pasted with times, while the song is still arriving, and finds the moment of every word.
 // It also checks that the words belong to the singing at all, and finds them when the recording starts earlier or later than the written times.
 import { pieceFrom } from "./follow.js";
+import { languageOf } from "./words.js";
 
 const LOOSE = 1.5, TIGHT = 0.9; // seconds a line may be off its time, before and after the first piece was found
 const SOONER = 0.6; // the share of that by which a line may come too soon: singers are late more often than early
@@ -14,27 +15,42 @@ const mean = (list) => list.reduce((a, b) => a + b, 0) / Math.max(1, list.length
 /**
  * `lines` are { t, text } in order. `ask(job, input)` reaches the speech model (see lyrics.worker.js), `sound(from, to)` gives a stretch of the
  * song for it, and `until(t)` resolves to { length, over } once the song has arrived up to `t` or has ended. `onWord(t)` tells how far it got.
- * Returns { lines: [{ words: [{ w, t, e }] }], language, fit }, or null when these aren't the words of this song.
+ * Returns { lines: [{ words: [{ w, t, e }] }], language, fit }, or null when these aren't the words of this song. A song may change its language
+ * on the way: Hebrew, Greek, Korean and Hindi lines are told by their letters, and `language` is about the others, or about all when all look the same.
  */
 export async function singAlong(lines, { ask, sound, until, language = null, onWord = () => {} }) {
   const all = lines.map((l) => ({ t: l.t, words: l.text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)) })).filter((l) => l.words.length);
+  const own = new Map(all.map((l) => [l, languageOf(l.words.join(" "), 0.5)])), mixed = new Set(own.values()).size > 1;
+  let plain = mixed && [...own.values()].includes(language) ? null : language; // of the lines whose letters don't tell
+  /** The language most of these lines are in. The sound has to be in the model's hands already, or be given, in case it has to say. */
+  async function tongue(list, audio) {
+    const count = new Map();
+    for (const l of list) count.set(own.get(l), (count.get(own.get(l)) ?? 0) + l.words.length);
+    const [top] = [...count].sort((a, b) => b[1] - a[1])[0];
+    if (top) return top;
+    if (!plain && audio) { plain = await ask("language", { audio }); if (mixed && [...own.values()].includes(plain)) plain = null; }
+    return plain ?? "en";
+  }
   let shift = 0, loose = LOOSE, seeks = 0, slides = 0, scores = [], done = [];
   const text = (list) => list.map((l) => l.words.join(" ")).join(" ");
 
   /** Compares what the model hears with every place in the words nearby. Returns how far the times are off, or null when nothing stands out. */
   async function seek(from, to) {
-    const near = all.map((l, i) => i).filter((i) => Math.abs(all[i].t + shift - from) < REACH), texts = near.map((i) => text(all.filter((l, k) => k >= i && l.t < all[i].t + (to - from) - 2)));
+    const near = all.map((l, i) => i).filter((i) => Math.abs(all[i].t + shift - from) < REACH), parts = near.map((i) => all.filter((l, k) => k >= i && l.t < all[i].t + (to - from) - 2)), texts = [];
+    for (const list of parts) texts.push({ text: text(list), language: await tongue(list) });
     if (near.length < 3) return null;
-    const fits = await ask("fits", { language, texts }), usual = middle(fits);
-    const worth = fits.map((f, k) => f - 0.01 * Math.abs(all[near[k]].t + shift - from)), k = worth.indexOf(Math.max(...worth)), start = all[near[k]].t;
-    if (fits[k] - usual < STANDS) return null;
+    const fits = await ask("fits", { texts });
+    // The model is surer of some languages than of others, so a place only has to beat others in its own.
+    const usual = texts.map(({ language }) => { const like = fits.filter((_, k) => texts[k].language === language); return middle(like.length < 3 ? fits : like); });
+    const worth = fits.map((f, k) => f - usual[k] - 0.01 * Math.abs(all[near[k]].t + shift - from)), k = worth.indexOf(Math.max(...worth)), start = all[near[k]].t;
+    if (fits[k] - usual[k] < STANDS) return null;
     // The end of the line before may be in the piece too, so it is given something to hold on to. The first line can start anywhere, so its words get room.
     const some = all.slice(Math.max(0, near[k] - 1)).filter((l) => l.t < start + (to - from) - 3);
     return place(some, from, to, start);
   }
   /** How far the times are off when these lines are in this piece, whose first moment would be `start` in their times. */
   async function place(some, from, to, start, early = 6) {
-    const r = await ask("follow", { language, seconds: to - from, lines: some.map((l) => ({ words: l.words, from: l.t - start - early, to: l.t - start + 14 })) });
+    const r = await ask("follow", { language: await tongue(some), seconds: to - from, lines: some.map((l) => ({ words: l.words, from: l.t - start - early, to: l.t - start + 14 })) });
     if (!r) return null;
     let n = 0;
     const off = some.map((l) => { const t = from + r.times[n] - l.t; n += l.words.length; return t; });
@@ -48,11 +64,10 @@ export async function singAlong(lines, { ask, sound, until, language = null, onW
     while (last > i && now[last].t > length - 0.5) last--;
     const mine = all.slice(i, last + 1), said = new Set(mine.map((l) => text([l])));
     const audio = await sound(p.from, to);
-    language ??= await ask("language", { audio });
     // Other lines of the same song for comparison, from about half the song away.
-    const rest = all.map((_, k) => all[(i + (all.length >> 1) + k) % all.length]).filter((l) => !said.has(text([l]))).slice(0, mine.length);
+    const rest = all.map((_, k) => all[(i + (all.length >> 1) + k) % all.length]).filter((l) => !said.has(text([l])) && own.get(l) === own.get(mine[0])).slice(0, mine.length);
     const r = await ask("follow", {
-      audio, language, seconds: to - p.from, other: rest.length ? text(rest) : null,
+      audio, language: await tongue(mine, audio), seconds: to - p.from, other: rest.length ? text(rest) : null,
       lines: mine.map((l, k) => ({ words: l.words, at: now[i + k].t - p.from, from: now[i + k].t - p.from - SOONER * loose, to: (now[i + k + 1]?.t ?? now[i + k].t + 12) - p.from + loose })),
     });
     const score = r ? (r.other === null ? BELONGS : r.fit - r.other) : 0;
@@ -97,5 +112,5 @@ export async function singAlong(lines, { ask, sound, until, language = null, onW
   const flat = done.flatMap((l) => l.words);
   for (let k = 1; k < flat.length; k++) flat[k].t = Math.max(flat[k].t, flat[k - 1].t + 0.02);
   flat.forEach((w, k) => { w.e = Math.max(w.t + 0.02, Math.min(w.t + LONGEST_WORD, flat[k + 1]?.t ?? Infinity)); });
-  return { lines: done, language, fit: mean(scores) };
+  return { lines: done, language: await tongue(all.slice(0, done.length)), fit: mean(scores) };
 }

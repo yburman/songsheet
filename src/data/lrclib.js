@@ -2,6 +2,8 @@
 // the time of every line. The title and artist are sent there and nothing else. The words are only used when they fit the singing.
 import { names } from "../sources.js";
 
+import { languageOf } from "../analysis/words.js";
+
 const API = "https://lrclib.net/api/search?", WAIT = 8000;
 export const SITE = "lrclib.net";
 
@@ -31,16 +33,26 @@ export function likeness(a, b) {
 const bare = (title) => title.replace(/[([{].*?[)\]}]/g, " ").replace(/\b(feat|ft|featuring)\b.*$/i, "").replace(/\s+/g, " ").trim() || title.trim();
 const first = (artist) => artist.replace(/[\p{Cf}]/gu, "").split(/,|;| & | x | and | feat\.? | ft\.? /i)[0].trim();
 
+/** Whether a text is a translation or a reading aid: "Ani ba'afela / I'm in the dark", or a line in Hebrew letters and the same one in Latin letters. */
+function doubled(text) {
+  const lines = text.split("\n").map((l) => l.replace(/\[[^\]]*\]/g, "").trim()).filter(Boolean);
+  return lines.filter((l) => /\S \/ \S/.test(l)).length > 0.3 * lines.length;
+}
+
 /** Puts the answers that can be this song first, best at the front. `duration` is in seconds, or 0 when it isn't known. */
 export function rank(rows, { title, artist, duration }) {
   const t = bare(title), a = first(artist);
-  return rows.filter((r) => r.plainLyrics && !r.instrumental).map((r) => {
+  const found = rows.filter((r) => r.plainLyrics && !r.instrumental).map((r) => {
     // Uploads often carry the artist in the title too.
     const split = names(r.trackName), name = Math.max(likeness(t, bare(r.trackName)), likeness(t, bare(split.title)), likeness(t, bare(split.artist)));
     const by = a ? Math.max(...[r.artistName, split.artist, split.title].map((n) => Math.max(likeness(a, first(n)), likeness(a, n)))) : 0;
     const off = duration && r.duration ? Math.abs(r.duration - duration) : 60;
     return { ...r, off, fit: name + 0.7 * by + (off <= 2 ? 0.4 : off <= 6 ? 0.2 : 0) + (r.syncedLyrics ? 0.15 : 0), name, by };
-  }).filter((r) => r.name >= 0.65 && (r.by >= 0.6 || r.off <= 3)).sort((x, y) => y.fit - x.fit || x.off - y.off);
+  }).filter((r) => r.name >= 0.65 && (r.by >= 0.6 || r.off <= 3)).map((r) => ({ ...r, own: !!languageOf(r.plainLyrics, 0.15) }));
+  // Many songs are also there spelled out in Latin letters for foreigners, or line by line with a translation. What is sung is wanted.
+  const known = found.some((r) => r.own && r.by >= 0.6);
+  for (const r of found) r.fit -= (doubled(r.plainLyrics) ? 0.5 : 0) + (known && !r.own ? 0.5 : 0);
+  return found.sort((x, y) => y.fit - x.fit || x.off - y.off);
 }
 
 async function ask(params, signal) {
@@ -48,9 +60,17 @@ async function ask(params, signal) {
   return r.ok ? r.json() : [];
 }
 
+const timed = (r) => !!r.syncedLyrics && /\[\d+:\d/.test(r.syncedLyrics);
+/** How much of the shorter text's words are in the other one too. */
+function shared(a, b) {
+  const [x, y] = [a, b].map((t) => new Set(t.toLowerCase().match(/\p{L}+/gu) ?? []));
+  return [...x].filter((w) => y.has(w)).length / Math.max(1, Math.min(x.size, y.size));
+}
+
 /**
- * The words of a song, or null: { text, timed, off }. `text` has a time stamp on every line when `timed` says so, and `off` says how many
- * seconds shorter or longer that recording is. Never fails: without an answer the song is simply listened to.
+ * The words of a song, or null: { text, timed, off, others }. `text` has a time stamp on every line when `timed` says so, and `off` says how many
+ * seconds shorter or longer that recording is. `others` are up to two more texts with times, in case the singing shows that these are of another
+ * song with the same name. Never fails: without an answer the song is simply listened to.
  */
 export async function lookUp({ title, artist, duration = 0 }, signal, swapped = false) {
   const t = bare(title), a = first(artist);
@@ -60,8 +80,9 @@ export async function lookUp({ title, artist, duration = 0 }, signal, swapped = 
   const all = await Promise.allSettled(ways.map((w) => ask(w, signal)));
   if (all.every((x) => x.status === "rejected")) console.warn("lyrics lookup", all[0].reason);
   const rows = new Map(all.flatMap((x) => (Array.isArray(x.value) ? x.value : [])).map((r) => [r.id, r]));
-  const best = rank([...rows.values()], { title, artist, duration })[0];
+  const ranked = rank([...rows.values()], { title, artist, duration }), best = ranked[0];
   if (!best) return a && !swapped ? lookUp({ title: artist, artist: title, duration }, signal, true) : null; // video titles name them in either order
-  const timed = !!best.syncedLyrics && /\[\d+:\d/.test(best.syncedLyrics);
-  return { text: timed ? best.syncedLyrics : best.plainLyrics, timed, off: best.off };
+  const others = [];
+  for (const r of ranked.slice(1)) if (others.length < 2 && timed(r) && [best, ...others].every((o) => shared(o.plainLyrics, r.plainLyrics) < 0.5)) others.push(r);
+  return { text: timed(best) ? best.syncedLyrics : best.plainLyrics, timed: timed(best), off: best.off, others: others.map((r) => r.syncedLyrics) };
 }

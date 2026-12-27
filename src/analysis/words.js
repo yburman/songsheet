@@ -15,6 +15,12 @@ export function earsFor(language, large = strong()) {
   return [...best, "whisper-small", "whisper-base"];
 }
 
+/** Whether a model that is already open can write down this language too, when a song changes its language on the way. */
+export function hears(kind, language) {
+  if (kind === "hebrew") return language === "he";
+  return kind.startsWith("cohere") ? COHERE.has(language) : kind === "parakeet" ? PARAKEET.has(language) : true;
+}
+
 const LETTERS = { he: /[\u05d0-\u05ea]/g, el: /[\u0370-\u03ff]/g, ko: /[\uac00-\ud7af]/g, hi: /[\u0900-\u097f]/g };
 /** The language a text is written in, when its letters give it away. `share` is how much of the text must be in those letters. */
 export function languageOf(text, share = 0) {
@@ -37,6 +43,13 @@ export function mostLikely(pieces) {
     if (share >= top) { top = share; best = l; }
   }
   return best;
+}
+
+const CERTAIN = 0.9, SOUNDS_HEBREW = 0.6; // nothing else was ever taken for Hebrew
+/** The language of one stretch of a song that is mostly in `usual`. Only a clear answer counts, since a wrong one spoils all its words. */
+export function languageHere(piece, usual) {
+  if (piece.he >= SOUNDS_HEBREW) return "he";
+  return Object.keys(piece).find((l) => piece[l] >= CERTAIN) ?? usual;
 }
 
 /** A graphics chip that gets it wrong answers with signs instead of words. */

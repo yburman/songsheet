@@ -52,7 +52,7 @@ function joined(parts) {
  * Resolves to { hearing, offset, slid, part, sound }: the analysis to finish, the video's time at the start of what was heard, a function that
  * puts a time in the sound right when the video stalled on the way (see `retime` in chart.js),
  * whether the song was cut short, and the sound itself for finding the guitar.
- * `known` promises the song's own words (see startHearing), and `onLength(seconds)` tells how long the video is.
+ * `known` promises the song's own words (see startHearing), and `onLength(seconds, name)` tells how long the video is and, when the player knows, its { title, author }.
  * It stops by itself at the end of the video. When that played at double speed, the few parts the app is unsure of are then played once
  * more at normal speed: `onAgain({ nth, count, waiting })` tells how far that is. A song whose chords
  * get lost at double speed is started over at normal speed, after a call of `onSlower()`. With `chordsOnly` there are no words to miss, so it stops once the chords bring nothing new.
@@ -120,7 +120,7 @@ export async function listen(stream, id, holder, { speed, language, known, chord
           waiting = [];
           if (seconds() < LEAST) return reject(new Problem("Too little of the video was heard. Let it play for at least 20 seconds."));
           closing = true;
-          onLength(p.length || seconds()); // nobody should wait for a length that never came
+          onLength(p.length || seconds(), p.name); // nobody should wait for a length that never came
           const part = !p.ended && p.length - p.time > 15;
           p.pause();
           if (!part && !stopped) {
@@ -150,7 +150,7 @@ export async function listen(stream, id, holder, { speed, language, known, chord
         // Browsers slow the timers of a tab that isn't in front, but not the sound arriving, so both keep this going.
         const tick = () => {
           const t = p.time, at = performance.now();
-          if (t > 0 && p.length) onLength(p.length); // only the first time counts. An advert has a length too, but the player doesn't tell it.
+          if (t > 0 && p.length) onLength(p.length, p.name); // only the first time counts. An advert has a length too, but the player doesn't tell it.
           if (closing || at - ticked < 40) return;
           ticked = at;
           if (t !== last) { moved = at; last = t; moves.push(at); while (moves[0] < at - 3000) moves.shift(); p.speed !== speed && !taken && p.rate(speed); }

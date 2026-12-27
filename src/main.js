@@ -1,11 +1,12 @@
 // The first page: adding a song, the library, and moving between pages.
 import { analyze, canSeparate, Problem } from "./analysis/index.js";
-import { parseLyrics } from "./analysis/lyrics.js";
+import { moved, parseLyrics } from "./analysis/lyrics.js";
 import { languageOf } from "./analysis/words.js";
 import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, retime, tabChart } from "./chart.js";
 import * as library from "./data/library.js";
-import { SITE, lookUp } from "./data/lrclib.js";
+import { SITE } from "./data/lrclib.js";
 import { removed } from "./data/online.js";
+import { allowLook, lookUpAny, mayLook } from "./data/realwords.js";
 import * as recordings from "./data/recordings.js";
 import { startLearning, taught, withText } from "./data/spread.js";
 import { kin, trust } from "./learn.js";
@@ -74,7 +75,8 @@ function nameBox({ id, title: was, artist: by }) {
 
 /* ---------- Adding a song ---------- */
 
-const form = $("add"), picked = { file: null, auto: { title: "", artist: "" }, found: [], replaces: null };
+const form = $("add"), picked = { file: null, auto: { title: "", artist: "" }, found: [], replaces: null, guesses: [] };
+let naming = null; // the search for the names of the video that was just pasted
 const FILE_HINT = $("file-name").textContent;
 $("lyrics").maxLength = LONGEST_LYRICS;
 $("tab-text").maxLength = LONGEST_TAB;
@@ -198,8 +200,10 @@ startSearch(async (id) => {
   await $("link").oninput(); // the chord database's answer goes above the button, so wait for it
   if (videoId($("link").value) === id && !$("listen-now").hidden && !document.activeElement?.matches("input, textarea, select, dialog *")) $("listen-now").focus();
 });
-$("link").oninput = async () => {
+$("link").oninput = () => (naming = readLink());
+async function readLink() {
   clearSearch();
+  picked.guesses = [];
   const sent = $("link").value.split("#")[1] || "";
   if (isSent(sent) || sent.startsWith("shared=")) { $("link").value = ""; location.hash = sent; return; } // sent or shared songs, pasted instead of opened
   const page = chordPage($("link").value);
@@ -219,14 +223,17 @@ $("link").oninput = async () => {
   if (mine && current()) $("link-help").replaceChildren("You already have this video as ", Object.assign(el("a", "", mine.title), { href: `#${mine.id}` }), ". You can still add it again.");
   try {
     const guesses = await videoDetails(id);
+    if (!current()) return;
+    picked.guesses = guesses;
     let best = guesses[0];
+    suggest(best); // at once, since going through the database takes a moment
     for (const g of guesses) {
       const [top] = await search(g.title, g.artist).catch(() => []);
       if (top?.sure) { best = g; break; }
     }
     if (current()) await suggest(best);
   } catch (e) { if (current()) $("link-help").textContent = `${e.message} You can type the title and artist instead.`; }
-};
+}
 
 function offerListening(id) {
   const can = !!id && canListen();
@@ -238,15 +245,15 @@ function offerListening(id) {
 }
 $("listen-now").onclick = () => { fail(""); picked.shared = shareTab(); picked.shared.catch(() => {}); form.requestSubmit(); };
 
-const LOOK = "lyricord-look-up";
-function readLook() { try { $("look-up").checked = localStorage.getItem(LOOK) !== "no"; } catch { /* no storage: it stays on */ } }
-$("look-up").onchange = () => { try { localStorage.setItem(LOOK, $("look-up").checked ? "yes" : "no"); } catch { /* it just won't be remembered */ } };
+const readLook = () => { $("look-up").checked = mayLook(); };
+$("look-up").onchange = () => allowLook($("look-up").checked);
 readLook();
 
 function clearForm() {
   form.reset();
   readLook();
-  Object.assign(picked, { file: null, auto: { title: "", artist: "" }, found: [], replaces: null });
+  Object.assign(picked, { file: null, auto: { title: "", artist: "" }, found: [], replaces: null, guesses: [] });
+  naming = null;
   $("file-name").textContent = FILE_HINT;
   $("link-help").textContent = "";
   $("drop").classList.remove("full");
@@ -290,9 +297,13 @@ function busy(on) {
   $("progress").hidden = !on;
   form.hidden = on;
 }
+const NAMING = 6000; // ms
+let starting = false;
 form.onsubmit = async (e) => {
   e.preventDefault();
-  if (work) return;
+  if (work || starting) return;
+  // Someone who starts right after pasting a link would otherwise get a song without a name, and without a name its words can't be looked up.
+  if (naming) { starting = true; await Promise.race([naming, new Promise((go) => setTimeout(go, NAMING))]); starting = false; }
   const { shared } = picked, fail = (m) => { if (m) shared?.then((s) => s.getTracks().forEach((t) => t.stop()), () => {}); say(m); };
   picked.shared = null;
   const link = $("link").value.trim(), youtube = link ? videoId(link) : null;
@@ -301,7 +312,7 @@ form.onsubmit = async (e) => {
   if (typing) { typing = 0; await look(); } // names typed a moment ago
   // "None of these" is preset when we're unsure of the database's chart; then comparing it with the recording is still worthwhile.
   const refused = picked.refused && !chosen();
-  const match = chosen(), { file: added, found, replaces } = picked;
+  const match = chosen(), { file: added, found, replaces, guesses } = picked;
   const copied = readPaste($("page-text").value), page = chordPage($("page-link").value);
   if ($("page-text").value.trim() && !copied.text && !copied.tab) return fail("No chords found in the text you pasted from the website.");
   const title = $("song-title").value.trim() || "Untitled", artist = $("song-artist").value.trim();
@@ -340,10 +351,14 @@ form.onsubmit = async (e) => {
     // Words that are known are followed through the song instead of written down by ear, which is quicker and makes no mistakes.
     const stamped = parseLyrics(lyrics), said = (text) => languageOf(text, 0.5);
     let video = null, tellLength, looked = null;
-    const length = new Promise((go) => { tellLength = go; });
+    const length = new Promise((go) => { tellLength = (seconds, name) => go({ seconds, name }); });
     const known = !language ? null : stamped.length && stamped[0].t !== null ? Promise.resolve({ lines: stamped, language: said(lyrics) })
       : lyrics.trim() || !$("look-up").checked ? null
-        : length.then((duration) => lookUp({ title, artist, duration }, mine.signal)).then((f) => { looked = f; return f && { lines: f.timed ? parseLyrics(f.text) : null, language: said(f.text) }; });
+        : length.then(async ({ seconds, name }) => {
+          if (name && title === "Untitled") { const g = names(name.title, name.author); Object.assign(about, { title: g.title, artist: artist || g.artist }); $("doing").textContent = g.title; guesses.push(g); }
+          looked = await lookUpAny(about, guesses, seconds, mine.signal);
+          return looked && { lines: looked.timed ? parseLyrics(looked.text) : null, language: said(looked.text), others: looked.others.map((t) => ({ lines: parseLyrics(t), language: said(t) })) };
+        });
     if (shared) {
       $("watch").hidden = false;
       slower = false;
@@ -356,6 +371,7 @@ form.onsubmit = async (e) => {
     if (mine.signal.aborted) return;
     let chart = makeChart(heard, lyrics.trim() ? lyrics : heard.known);
     if (looked && heard.known) chart.lyricsFrom = SITE;
+    else if (looked?.timed && !lyrics.trim() && (chart.lyrics = moved(looked.text, chart.heard, chart.duration) ?? "")) chart.lyricsFrom = SITE;
     else if (looked) chart = await withText(chart, looked.text.replace(/\[[^\]]*\]/g, ""), SITE);
     const same = match ?? (refused ? null : found.find((s) => s.sure));
     if (pasted) chart = checkAgainst(chart, { title, artist }, [pasted.chords]);

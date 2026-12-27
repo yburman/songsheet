@@ -39,6 +39,8 @@ export async function youtubePlayer(id, holder, { onChange, onError, controls = 
     });
   });
   return {
+    /** { title, author } of the video, or null: YouTube doesn't promise to tell. */
+    get name() { const d = player.getVideoData?.(); return d?.title ? { title: d.title, author: d.author ?? "" } : null; },
     play: () => player.playVideo(), pause: () => player.pauseVideo(),
     get time() { return player.getCurrentTime() || 0; }, get length() { return player.getDuration() || 0; }, get speed() { return player.getPlaybackRate?.() || 1; }, get running() { return player.getPlayerState() === 1; }, get ended() { return player.getPlayerState() === 0; },
     get paused() { return ![1, 3].includes(player.getPlayerState()); },
