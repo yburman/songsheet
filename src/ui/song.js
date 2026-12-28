@@ -344,8 +344,7 @@ function render() {
     if (same(s, last)) return null;
     return (last = s);
   });
-  $("capo").textContent = view.capo ? `Capo ${view.capo}` : "Capo";
-  $("capo").classList.toggle("on", !!view.capo);
+  drawCapo();
   $("key").textContent = `Key ${shortKey(sounding())}`;
   $("key").classList.toggle("on", !!view.shift);
   $("simple").setAttribute("aria-pressed", view.simple);
@@ -607,17 +606,29 @@ function drawSheet() {
 
 /* ---------- Boxes: capo, key, chord, song details ---------- */
 
-function capoBox() {
-  const { capo } = view, options = capoOptions(chart.chords, view.simple, { shift: view.shift, swaps: view.swaps }).slice(0, 3), neck = el("div", "neck");
-  for (let f = 0; f <= 11; f++) {
-    const b = button("", "", () => { change({ capo: f }); capoBox(); $("box").querySelectorAll(".neck button")[f].focus(); });
-    b.append(el("span", "", String(f)));
-    b.setAttribute("aria-label", f ? `Capo on fret ${f}` : "No capo");
-    b.setAttribute("aria-pressed", f === capo);
-    neck.append(b);
+const LAST_FRET = 11;
+/** Minus, the fret, plus. Tapping the fret shows the easiest positions. */
+function capoStepper() {
+  const step = (by, sign, label) => { const b = button("step", sign, () => change({ capo: Math.max(0, Math.min(LAST_FRET, view.capo + by)) })); b.setAttribute("aria-label", label); return b; };
+  const fret = button("fret", "", capoBox), box = el("div", "stepper", step(-1, "−", "Capo down a fret"), fret, step(1, "+", "Capo up a fret"));
+  fret.setAttribute("aria-haspopup", "dialog");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Capo");
+  return box;
+}
+/** Every capo button on the page shows the same fret: the one in the bar and the one in the options. */
+function drawCapo() {
+  for (const box of document.querySelectorAll(".stepper")) {
+    const [down, fret, up] = box.children;
+    fret.textContent = view.capo ? `Capo ${view.capo}` : "No capo";
+    box.classList.toggle("on", !!view.capo);
+    down.disabled = view.capo <= 0;
+    up.disabled = view.capo >= LAST_FRET;
   }
-  const about = capo ? `With the capo on fret ${capo}, play the ${keyName(chart.key, bend())} shapes. It still sounds in ${sounding()}.`
-    : `No capo. The song sounds in ${sounding()}. Tap the fret where your capo goes and the chords change to match.`;
+}
+
+function capoBox() {
+  const { capo } = view, options = capoOptions(chart.chords, view.simple, { shift: view.shift, swaps: view.swaps }).slice(0, 3);
   const ties = options.filter((o) => o.close).length;
   const list = el("div", "capos", ...options.map((o, i) => {
     const names = o.shapes.slice(0, 6).map((s) => chordName(s, speller(chart.key, o.capo - view.shift))), more = o.shapes.length - names.length;
@@ -628,7 +639,7 @@ function capoBox() {
     b.setAttribute("aria-pressed", o.capo === capo);
     return b;
   }));
-  openBox(el("h2", "", capo ? `Capo on fret ${capo}` : "Capo"), el("p", "", about), neck, el("p", "best", "Easiest positions for this song"), list, done());
+  openBox(el("h2", "", "Easiest capo positions"), el("p", "", `The chords change to match, and the song still sounds in ${sounding()}.`), list, done());
 }
 
 function keyBox() {
@@ -731,7 +742,7 @@ function optionsBox() {
     const which = el("div", "switch", pick(false, "Original"), pick(true, "Simplified"));
     which.setAttribute("role", "group");
     which.setAttribute("aria-label", "Chord detail");
-    list.append(el("div", "line", "Chords", which), row("Capo", view.capo ? `Fret ${view.capo}` : "None", capoBox), row("Key", sounding(), keyBox));
+    list.append(el("div", "line", "Chords", which), el("div", "line", "Capo", capoStepper()), row("Key", sounding(), keyBox));
   }
   if (isTimed(chart) && chart.beats.length) list.append(row(chart.guided ? "Edit the pasted chords" : "Paste better chords", "", betterChords));
   const smaller = button("pill", "A−", () => resize(-1)), larger = button("pill", "A+", () => resize(1));
@@ -752,6 +763,7 @@ function optionsBox() {
   list.append(row("Edit song and lyrics", "", editBox), row("Send to another device", "", () => sendBox({ ...song, chart: { ...chart, view: { ...view } } })));
   if (song.youtube) list.append(Object.assign(el("a", "", "Open on YouTube"), { href: `https://www.youtube.com/watch?v=${song.youtube}`, target: "_blank", rel: "noopener" }));
   openBox(el("h2", "", "Options"), list, done());
+  drawCapo();
 }
 
 /* ---------- Text size and full screen ---------- */
@@ -791,7 +803,7 @@ $("leave").onclick = () => stage(false);
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) stage(false); });
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !boxOpen()) stage(false); });
 
-$("capo").onclick = capoBox;
+$("capo").replaceWith(Object.assign(capoStepper(), { id: "capo" }));
 $("key").onclick = keyBox;
 $("options").onclick = optionsBox;
 $("simple").onclick = () => change({ simple: true });
