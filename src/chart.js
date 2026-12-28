@@ -9,6 +9,7 @@
 // and `passagesBy` the version that did.
 // `lyricsFrom` names the website that the words were looked up on, when nobody typed them.
 // `looked` is there once that website had words for this song, whether they fitted or not.
+// `found` is there when the app itself found the song's video, `dead` lists the ones that wouldn't play here, and `videoless` says the person wants none.
 // `tab` is a guitar tab kept beside the chords: { source: "pasted" | "ai", text }. A song can have a tab and no chords at all.
 // `tabs` is true when the person asked for a tab: only then does the app arrange one, or listen for the guitar.
 // `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
@@ -48,6 +49,18 @@ export const hasChords = (chart) => chart.chords.length > 0;
 /** Whether the times in a chart come from a recording. */
 export const isTimed = (chart) => hasChords(chart) && chart.book?.agree !== null;
 
+/** Whether a chart without a recording has a time for every line, from its lyrics. Its chords still have none of their own. */
+export const isPaced = (chart) => hasChords(chart) && !isTimed(chart) && !chart.book.text && (parseLyrics(chart.lyrics)[0]?.t ?? null) !== null;
+
+const PACE = 2.4; // seconds given to a chord whose time nobody knows
+/** A chart with other lyrics. Without a recording, lyrics with times also say how long the song is: `seconds`, if that is known. */
+export function withLyrics(chart, text, seconds = 0) {
+  const next = { ...chart, lyrics: text.slice(0, LONGEST_LYRICS) };
+  if (!hasChords(chart) || isTimed(chart) || chart.book.text) return next;
+  const last = isPaced(next) ? parseLyrics(next.lyrics).at(-1).t : null;
+  return { ...next, duration: round(last === null ? chart.chords.length * PACE : Math.max(seconds, last + 8)) };
+}
+
 /** A song that is only a tab. Its length is an easy reading pace, used only for scrolling. */
 export const tabChart = (tab) => ({
   duration: Math.max(60, tab.text.split("\n").length * 2), bpm: 100, beats: [], chords: [], key: { tonic: 0, minor: false }, strum: null, heard: [], wordsFailed: false,
@@ -55,14 +68,14 @@ export const tabChart = (tab) => ({
 });
 
 /** A chart straight from the database. Each chord gets an equal, made-up length, used only for ordering and scrolling. */
-export function bookChart(song, versions, pick = 0, lyrics = "") {
-  const LENGTH = 2.4, parts = parseChart(versions[pick].text);
-  const chords = parts.flatMap((p) => p.chords).map((c, i) => ({ ...c, start: round(i * LENGTH), end: round((i + 1) * LENGTH) }));
-  return {
-    duration: round(chords.length * LENGTH), bpm: 100, beats: [], chords, key: findKey(chords), strum: null, heard: [], wordsFailed: false,
-    lyrics: lyrics.slice(0, LONGEST_LYRICS), offset: 0, view: { capo: 0, shift: 0, simple: false },
+export function bookChart(song, versions, pick = 0, lyrics = "", seconds = 0) {
+  const parts = parseChart(versions[pick].text);
+  const chords = parts.flatMap((p) => p.chords).map((c, i) => ({ ...c, start: round(i * PACE), end: round((i + 1) * PACE) }));
+  return withLyrics({
+    duration: 0, bpm: 100, beats: [], chords, key: findKey(chords), strum: null, heard: [], wordsFailed: false,
+    lyrics: "", offset: 0, view: { capo: 0, shift: 0, simple: false },
     book: { agree: null, checked: versions[pick].checked, title: song.title, artist: song.artist, sections: parts.map((p) => ({ name: p.name, count: p.chords.length })), others: { versions, pick } },
-  };
+  }, lyrics, seconds);
 }
 
 /**
@@ -101,11 +114,11 @@ export function followSheet(chart, text) {
 /** The chart as it was before it followed a sheet. */
 export function unfollow({ guided, learned: _, lyricsFrom: __, ...chart }) { return { ...chart, ...guided.before }; }
 
-/** Rows to show, and how well the words are timed: "words", "lines", "rough" or "none"; "hand" or "pasted" when nothing is timed. */
+/** Rows to show, and how well the words are timed: "words", "lines", "rough" or "none"; "hand" or "pasted" when nothing is timed, and "paced" when only the lines are. */
 export function layOut(chart) {
   if (!hasChords(chart)) return { rows: [], timing: "empty" };
   if (!isTimed(chart) && chart.book.text) return { rows: layPasted(chart), timing: "pasted" };
-  if (!isTimed(chart)) return { rows: layByHand(chart), timing: "hand" };
+  if (!isTimed(chart)) return { rows: layByHand(chart), timing: isPaced(chart) ? "paced" : "hand" };
   const { lines, timing } = align(parseLyrics(chart.lyrics), chart.heard, chart.duration);
   return { rows: buildSheet(lines, chart.chords, chart.beats, chart.duration), timing: lines.length ? timing : "none" };
 }

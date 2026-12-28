@@ -22,12 +22,24 @@ for (const line of fs.readFileSync(process.argv[2], "utf8").split("\n")) {
 const list = [...songs.values()];
 for (const s of list) { s.charts.sort((a, b) => b.checked - a.checked || b.text.includes("<") - a.text.includes("<")); s.charts.length = Math.min(4, s.charts.length); }
 
+// The video of a song goes with it when both names are the same, and it is just as much a concert, a remix or a cover.
+// Many may not play on other sites, which only the player can tell, so up to three are kept.
+const act = (artist) => plain(artist.split(/,|;| feat\.? | ft\.? | & /i)[0].replace(/^the\s+/i, "")), nameOf = (title, artist) => `${plain(title)}|${act(artist)}`;
+const special = (title) => (/\b(live|remix|acoustic|cover|karaoke|instrumental|demo|unplugged|session|version|edit|mix|orchestra\w*|lyric)\b/i.exec(title)?.[0] ?? "").toLowerCase();
+const videos = new Map();
+for (const line of fs.readFileSync(process.argv[3], "utf8").split("\n")) {
+  if (!line) continue;
+  const v = JSON.parse(line), name = `${nameOf(v.title, v.artist)}|${special(v.title)}`;
+  if (/^[\w-]{11}$/.test(v.video) && !(videos.get(name)?.length >= 3 || videos.get(name)?.includes(v.video))) videos.set(name, [...(videos.get(name) ?? []), v.video]); // the best come first
+}
+for (const s of list) s.videos = videos.get(`${nameOf(s.title, s.artist)}|${special(s.title)}`) ?? [];
+
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 const write = (name, text) => fs.writeFileSync(new URL(name, OUT), gzipSync(text, { level: 9 }));
 const flat = (s) => s.replace(/\s+/g, " ").trim();
 write("index.bin", list.map((s) => `${flat(s.title)}\t${flat(s.artist)}\t${s.charts[0].checked ? 1 : 0}`).join("\n"));
 for (let i = 0; i * PER_FILE < list.length; i++) {
-  write(`${i}.bin`, list.slice(i * PER_FILE, (i + 1) * PER_FILE).map((s) => s.charts.map((c) => `${c.checked ? "+" : "-"}${flat(c.text)}`).join("\t")).join("\n"));
+  write(`${i}.bin`, list.slice(i * PER_FILE, (i + 1) * PER_FILE).map((s) => (s.videos.length ? `@${s.videos}\t` : "") + s.charts.map((c) => `${c.checked ? "+" : "-"}${flat(c.text)}`).join("\t")).join("\n"));
 }
-console.log(`${list.length} songs, ${charts} charts, ${list.filter((s) => s.charts[0].checked).length} songs with a checked chart`);
+console.log(`${list.length} songs, ${charts} charts, ${list.filter((s) => s.charts[0].checked).length} songs with a checked chart, ${list.filter((s) => s.videos.length).length} with a video`);

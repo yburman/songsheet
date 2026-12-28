@@ -41,8 +41,32 @@ export function rank(songs, title, artist, most = 5) {
 }
 export const search = async (title, artist) => rank(await index(), title, artist);
 
-/** The charts for a song from `search`: [{ text, checked }]. */
-export async function charts(song) {
-  const lines = (await open(Math.floor(song.at / PER_FILE))).split("\n");
-  return lines[song.at % PER_FILE].split("\t").map((c) => ({ checked: c[0] === "+", text: c.slice(1) }));
+/** Words for comparing: small letters without accents, one space between them, and nothing else. */
+const wordsOf = (text) => text.toLowerCase().normalize("NFKD").replace(/[\p{M}'’`׳״"]/gu, "").replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** Songs that have every word of what someone typed, in the title or the artist, in any order. The last words may be unfinished. Best first. */
+export function match(songs, text, most = 6) {
+  const typed = wordsOf(text), want = typed.split(" ").filter((w) => w !== "by"), found = [];
+  if (typed.replace(/ /g, "").length < 2) return found;
+  for (const [place, s] of songs.entries()) {
+    s.words ??= ` ${wordsOf(s.title)} | ${wordsOf(s.artist)} `;
+    if (!want.every((w) => s.words.includes(` ${w}`))) continue;
+    const title = s.words.slice(1, s.words.indexOf(" |")), begins = `${typed} `.startsWith(`${title} `);
+    found.push({ ...s, score: (title === typed ? 3 : begins ? 2 : title.startsWith(typed) ? 1 : 0) + (s.checked ? 0.5 : 0), place });
+  }
+  return found.sort((a, b) => b.score - a.score || a.place - b.place).slice(0, most);
+}
+export const find = async (text, most) => match(await index(), text, most);
+
+/** One line of the database: after an @ the ids of videos if any are known, and the charts, each marked + when its key was checked. */
+export function readSong(line) {
+  const parts = line.split("\t"), videos = parts[0][0] === "@" ? parts.shift().slice(1).split(",") : [];
+  return { videos, charts: parts.map((c) => ({ checked: c[0] === "+", text: c.slice(1) })) };
+}
+/** A song from `search` or `find`: { videos, charts: [{ text, checked }] }. `videos` are ids on YouTube, best first. */
+export const load = async (song) => readSong((await open(Math.floor(song.at / PER_FILE))).split("\n")[song.at % PER_FILE]);
+export const charts = async (song) => (await load(song)).charts;
+/** The ids of a song's videos on YouTube, going by both of its names. Some may not play on other sites. */
+export async function videosOf(title, artist) {
+  const [top] = await search(title, artist);
+  return top?.sure ? (await load(top)).videos : [];
 }

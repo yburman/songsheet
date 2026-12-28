@@ -12,7 +12,7 @@ import { startLearning, taught, withText } from "./data/spread.js";
 import { kin, trust } from "./learn.js";
 import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
-import { charts, search } from "./songbook/book.js";
+import { charts, find, match, search } from "./songbook/book.js";
 import { sameSong } from "./songbook/match.js";
 import { chordPage, LONGEST_PASTE, pastedChart, readPaste, siteName } from "./songbook/pasted.js";
 import { clean, hasTab, LONGEST_TAB } from "./tab/text.js";
@@ -89,6 +89,7 @@ function suggest({ title, artist }) {
     const key = id.slice(5);
     if (!$(id).value || $(id).value === picked.auto[key]) { $(id).value = v; picked.auto[key] = v; }
   }
+  askNames();
   return look();
 }
 
@@ -142,6 +143,7 @@ async function look() {
   }
   if (found[0]?.sure || $("page-link").value) found = found.filter((s) => s.sure); // with a chord page at hand, near misses are only in the way
   picked.found = found;
+  drawLook();
   $("hits").hidden = !found.length;
   $("match-help").textContent = trouble || (title.trim() && !found.length && !$("page-link").value ? `Not in the chord database. ${canListen() && videoId($("link").value) ? "Press Listen to this video, or add an audio file." : "Add an audio file and AI will listen for the chords."}` : "");
   const option = (value, name, about) => {
@@ -167,6 +169,7 @@ function setFile(file) {
   $("file-name").textContent = file.name;
   $("drop").classList.add("full");
   $("sung").hidden = $("look-line").hidden = false;
+  askNames();
   if (!videoId($("link").value)) suggest(names(file.name.replace(/\.[^.]+$/, "")));
   fail("");
   offerExisting(file);
@@ -188,6 +191,40 @@ for (const e of ["dragover", "dragleave", "drop"]) {
     if (e === "drop") setFile(ev.dataTransfer.files[0]);
   });
 }
+/* One box finds songs everywhere: the person's own and the chord database while they type, and YouTube when they press Search. */
+let finding = 0, pause = 0;
+const pickRow = (title, about, act) => { const b = button("find", "", act); b.append(el("b", "", title), el("small", "", about)); return el("li", "", b); };
+async function findSongs() {
+  const mine = ++finding, text = $("link").value.trim();
+  const show = (...kids) => { $("finds").replaceChildren(...kids); $("finds").hidden = !kids.length; };
+  if (!isWords(text)) return show();
+  let own = [], book = [], trouble = "";
+  try { own = match(await library.list(), text, 4); } catch { /* the library says so itself */ }
+  try { book = (await find(text, 8)).filter((s) => !own.some((o) => sameSong(o, s))).slice(0, 6); } catch (e) { trouble = e.message; }
+  if (mine !== finding) return;
+  const part = (name, rows) => (rows.length ? [el("h3", "", name), el("ul", "", ...rows)] : []);
+  show(...part("Your songs", own.map((s) => pickRow(s.title, s.artist, () => { clearForm(); location.hash = s.id; }))),
+    ...part("Chord database", book.map((s) => pickRow(s.title, `${s.artist}${s.checked ? "" : ", unconfirmed"}`, () => addFromBook(s)))),
+    ...(own.length || book.length ? [] : [el("p", "help", trouble || (text.length > 1 ? "Not in your songs or the chord database. Press Search to look on YouTube." : ""))]));
+}
+/** A song picked from the chord database opens right away. Its video and its lyrics are looked up there. */
+let adding = false;
+async function addFromBook(s) {
+  if (adding || work) return;
+  adding = true;
+  fail("");
+  try {
+    const song = await library.save(await taught({ id: crypto.randomUUID(), title: s.title, artist: s.artist, youtube: null, chart: bookChart(s, await charts(s)) }));
+    clearForm();
+    location.hash = song.id;
+  } catch (e) { fail(e.message); } finally { adding = false; }
+}
+/** The title and artist can be left alone until something needs a name: a video, a recording, or pasted chords or lyrics. */
+function askNames() {
+  $("names").hidden = !(videoId($("link").value) || picked.file || $("song-title").value || $("song-artist").value || $("copied").open || $("own-tab").open);
+}
+for (const id of ["copied", "own-tab"]) $(id).addEventListener("toggle", askNames);
+
 /** Words to search for, rather than a link, even a broken one. */
 const isWords = (text) => !!text && !videoId(text) && !/^(https?:|www\.|\S*youtu\.?be\S*\/)\S*$/i.test(text);
 function searchNow() {
@@ -201,7 +238,11 @@ startSearch(async (id) => {
   await $("link").oninput(); // the chord database's answer goes above the button, so wait for it
   if (videoId($("link").value) === id && !$("listen-now").hidden && !document.activeElement?.matches("input, textarea, select, dialog *")) $("listen-now").focus();
 });
-$("link").oninput = () => (naming = readLink());
+$("link").oninput = () => {
+  clearTimeout(pause);
+  pause = setTimeout(findSongs, isWords($("link").value.trim()) ? 150 : 0);
+  return (naming = readLink());
+};
 async function readLink() {
   clearSearch();
   picked.guesses = [];
@@ -219,6 +260,7 @@ async function readLink() {
   $("link-help").textContent = "";
   offerListening(id);
   $("search").hidden = !!id;
+  askNames();
   if (!id) return;
   const mine = (await library.list().catch(() => [])).find((s) => s.youtube === id);
   if (mine && current()) $("link-help").replaceChildren("You already have this video as ", Object.assign(el("a", "", mine.title), { href: `#${mine.id}` }), ". You can still add it again.");
@@ -242,8 +284,11 @@ function offerListening(id) {
   $("listen-now").hidden = $("fast-line").hidden = !can;
   $("listen-help").textContent = can ? "Plays the video here and works out the chords, words and rhythm while it runs. The song opens by itself when it's finished. Choose Share when your browser asks. The sound is not kept."
     : "To have AI listen to a video, open this page in Chrome or Edge on a computer.";
-  $("sung").hidden = $("look-line").hidden = !can && !picked.file;
+  $("sung").hidden = !can && !picked.file;
+  drawLook();
 }
+/** Words are looked up for whatever is about to be added, so the choice shows with it. */
+const drawLook = () => { $("look-line").hidden = !picked.found.length && $("listen-now").hidden && !picked.file; };
 $("listen-now").onclick = () => { fail(""); picked.shared = shareTab(); picked.shared.catch(() => {}); form.requestSubmit(); };
 
 const readLook = () => { $("look-up").checked = mayLook(); };
@@ -262,8 +307,10 @@ function clearForm() {
   offerListening(null);
   clearSearch();
   $("search").hidden = false;
-  $("sung").hidden = $("look-line").hidden = true;
   $("own-tab").open = $("copied").open = false;
+  clearTimeout(pause);
+  findSongs();
+  askNames();
   $("page-steps").hidden = true;
   $("page-found").textContent = "";
   look();
@@ -273,7 +320,7 @@ async function addRecording(song, file, now = false) {
   clearForm();
   $("link").value = song.youtube ? `https://youtu.be/${song.youtube}` : "";
   $("search").hidden = !!song.youtube;
-  $("lyrics").value = song.chart.book?.text ? "" : song.chart.lyrics;
+  $("lyrics").value = song.chart.book?.text || (!isTimed(song.chart) && song.chart.lyricsFrom) ? "" : song.chart.lyrics; // words that were looked up are looked up again, to fit this recording
   if (song.chart.book?.text) {
     $("page-link").value = song.chart.book.link;
     $("page-text").value = song.chart.book.text;

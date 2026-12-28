@@ -49,14 +49,14 @@ export async function youtubePlayer(id, holder, { onChange, onError, controls = 
   };
 }
 
-/** No sound: keeps time so the page still follows along when the recording isn't on this device. */
+/** No sound: keeps time so the page still follows along when the recording isn't on this device. `duration` is a function, since looked up words can change it. */
 export function silentPlayer(duration, { onChange }) {
   let from = 0, since = null, speed = 1;
-  const time = () => Math.min(duration, from + (since === null ? 0 : ((performance.now() - since) / 1000) * speed));
+  const time = () => Math.min(duration(), from + (since === null ? 0 : ((performance.now() - since) / 1000) * speed));
   const move = (t, playing) => { from = t; since = playing ? performance.now() : null; onChange(); };
   return {
-    play: () => move(time() >= duration ? 0 : time(), true), pause: () => move(time(), false),
-    get time() { return time(); }, get paused() { return since === null || time() >= duration; },
+    play: () => move(time() >= duration() ? 0 : time(), true), pause: () => move(time(), false),
+    get time() { return time(); }, get paused() { return since === null || time() >= duration(); },
     seek: (t) => move(t, since !== null), rate: (r) => { from = time(); if (since !== null) since = performance.now(); speed = r; },
     close: () => { since = null; },
   };

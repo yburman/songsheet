@@ -1,7 +1,7 @@
 // What one saved song can teach another. Words the person typed or pasted teach songs whose words were only heard, and chords from a
 // website give a recording's chords their full names. Nothing the person wrote is changed, and what was heard is kept, so it can be undone.
 import { parseLyrics, toLines } from "./analysis/lyrics.js";
-import { hasChords, isTimed, nameChords, roundWords } from "./chart.js";
+import { hasChords, isTimed, nameChords, roundWords, withLyrics } from "./chart.js";
 import { plain, sameArtist } from "./songbook/match.js";
 
 const VERSION = 1; // raise it to have every song looked at again
@@ -65,7 +65,7 @@ export async function improve(song, songs, recognize) {
   if (hasChords(chart) && !isTimed(chart) && !chart.lyrics.trim()) {
     const t = teachers.filter((x) => kin(x.song, song)).sort((a, b) => trust(b.song.chart) - trust(a.song.chart) || (a.song.id < b.song.id ? -1 : 1))[0];
     // As the person wrote them, so the names of the parts are kept.
-    if (t) { next = { ...next, lyrics: own(t.song.chart) ? t.song.chart.lyrics : t.text }; learned.lyrics = mark(t.song, next.lyrics); }
+    if (t) { next = withLyrics(next, own(t.song.chart) ? t.song.chart.lyrics : t.text); learned.lyrics = mark(t.song, next.lyrics); }
   }
   if (isTimed(chart)) {
     const fits = others.filter((s) => fromWebsite(s.chart) && kin(s, song)).sort((a, b) => (a.id < b.id ? -1 : 1))

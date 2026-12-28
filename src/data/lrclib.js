@@ -39,6 +39,12 @@ function doubled(text) {
   return lines.filter((l) => /\S \/ \S/.test(l)).length > 0.3 * lines.length;
 }
 
+/** Whether a text's times can be real: some were typed in carelessly, with many lines in the same second. */
+export function steadyTimes(text) {
+  const at = [...(text ?? "").matchAll(/^\[(\d+):(\d+(?:\.\d+)?)\][^\S\n]*\S/gm)].map(([, m, s]) => 60 * m + +s);
+  return at.length > 1 && at.slice(1).filter((t, i) => t - at[i] < 0.6).length <= 0.15 * at.length;
+}
+
 /** Puts the answers that can be this song first, best at the front. `duration` is in seconds, or 0 when it isn't known. */
 export function rank(rows, { title, artist, duration }) {
   const t = bare(title), a = first(artist);
@@ -47,11 +53,13 @@ export function rank(rows, { title, artist, duration }) {
     const split = names(r.trackName), name = Math.max(likeness(t, bare(r.trackName)), likeness(t, bare(split.title)), likeness(t, bare(split.artist)));
     const by = a ? Math.max(...[r.artistName, split.artist, split.title].map((n) => Math.max(likeness(a, first(n)), likeness(a, n)))) : 0;
     const off = duration && r.duration ? Math.abs(r.duration - duration) : 60;
-    return { ...r, off, fit: name + 0.7 * by + (off <= 2 ? 0.4 : off <= 6 ? 0.2 : 0) + (r.syncedLyrics ? 0.15 : 0), name, by };
+    return { ...r, off, fit: name + 0.7 * by + (off <= 2 ? 0.4 : off <= 6 ? 0.2 : 0) + (timed(r) ? 0.15 : 0), name, by };
   }).filter((r) => r.name >= 0.65 && (r.by >= 0.6 || r.off <= 3)).map((r) => ({ ...r, own: !!languageOf(r.plainLyrics, 0.15) }));
   // Many songs are also there spelled out in Latin letters for foreigners, or line by line with a translation. What is sung is wanted.
   const known = found.some((r) => r.own && r.by >= 0.6);
   for (const r of found) r.fit -= (doubled(r.plainLyrics) ? 0.5 : 0) + (known && !r.own ? 0.5 : 0);
+  // Without a length to go by, the one that most answers agree on is the usual recording.
+  if (!duration) for (const r of found) r.fit += (0.3 * found.filter((o) => Math.abs(o.duration - r.duration) <= 3).length) / found.length;
   return found.sort((x, y) => y.fit - x.fit || x.off - y.off);
 }
 
@@ -60,7 +68,23 @@ async function ask(params, signal) {
   return r.ok ? r.json() : [];
 }
 
-const timed = (r) => !!r.syncedLyrics && /\[\d+:\d/.test(r.syncedLyrics);
+const timed = (r) => !!r.syncedLyrics && steadyTimes(r.syncedLyrics);
+/** The lines with their times, with a blank line wherever the same words without times have one: that is where verses end. */
+export function inVerses(synced, plain) {
+  const bare = (l) => l.replace(/\[[^\]]*\]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), told = plain.split(/\r?\n/).map(bare), out = [];
+  let at = 0;
+  for (const line of synced.split(/\r?\n/)) {
+    const words = bare(line);
+    let blank = false, to = -1;
+    for (let j = at, seen = 0; words && j < told.length && seen < 4; j++) {
+      if (told[j] === words) { to = j; break; }
+      if (told[j]) seen++; else blank = true;
+    }
+    if (to >= 0) { if (blank && out.length && out.at(-1).trim()) out.push(""); at = to + 1; }
+    out.push(line);
+  }
+  return out.join("\n");
+}
 /** How much of the shorter text's words are in the other one too. */
 function shared(a, b) {
   const [x, y] = [a, b].map((t) => new Set(t.toLowerCase().match(/\p{L}+/gu) ?? []));
@@ -68,7 +92,7 @@ function shared(a, b) {
 }
 
 /**
- * The words of a song, or null: { text, timed, off, others }. `text` has a time stamp on every line when `timed` says so, and `off` says how many
+ * The words of a song, or null: { text, timed, off, duration, others }. `text` has a time stamp on every line when `timed` says so, and `off` says how many
  * seconds shorter or longer that recording is. `others` are up to two more texts with times, in case the singing shows that these are of another
  * song with the same name. Never fails: without an answer the song is simply listened to.
  */
@@ -84,5 +108,5 @@ export async function lookUp({ title, artist, duration = 0 }, signal, swapped = 
   if (!best) return a && !swapped ? lookUp({ title: artist, artist: title, duration }, signal, true) : null; // video titles name them in either order
   const others = [];
   for (const r of ranked.slice(1)) if (others.length < 2 && timed(r) && [best, ...others].every((o) => shared(o.plainLyrics, r.plainLyrics) < 0.5)) others.push(r);
-  return { text: timed(best) ? best.syncedLyrics : best.plainLyrics, timed: timed(best), off: best.off, others: others.map((r) => r.syncedLyrics) };
+  return { text: timed(best) ? inVerses(best.syncedLyrics, best.plainLyrics) : best.plainLyrics, timed: timed(best), off: best.off, duration: best.duration || 0, others: others.map((r) => r.syncedLyrics) };
 }

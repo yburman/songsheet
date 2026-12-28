@@ -1,6 +1,6 @@
-// Gives songs that were saved with only what AI heard their real words, by looking them up when the song is opened.
+// Gives songs that were saved with only what AI heard, or straight from the chord database, their real words, by looking them up when the song is opened.
 import { moved } from "../analysis/lyrics.js";
-import { isTimed } from "../chart.js";
+import { hasChords, isTimed } from "../chart.js";
 import { videoDetails } from "../sources.js";
 import { lookUp } from "./lrclib.js";
 
@@ -22,11 +22,20 @@ export async function lookUpAny(song, guesses, duration, signal) {
   return null;
 }
 
+/** Whether a song came from the chord database and has no words yet. */
+export const bare = ({ chart }) => hasChords(chart) && !isTimed(chart) && !chart.book.text && !chart.lyrics.trim() && !chart.looked && !chart.learned?.off;
+
 /**
  * What a saved song is missing: { title, artist, lyrics }, each only when there is something better than it has, or null when nothing was found.
  * `lyrics` is "" when words were found that don't belong to this recording, so there is no need to ask again.
+ * A song from the chord database has no recording to compare with, so its words go by the names alone, and `seconds` is how long the recording is that
+ * they were timed on. `length` gives the length of its video, or 0, so that times from a recording as long as that are chosen.
  */
-export async function missing(song) {
+export async function missing(song, length = async () => 0) {
+  if (mayLook() && bare(song)) {
+    const found = await lookUpAny(song, [], await length());
+    return found && { lyrics: found.text, seconds: found.timed ? found.duration : 0 };
+  }
   const { chart } = song, wordless = isTimed(chart) && chart.heard.length > 0 && !chart.lyrics.trim() && !chart.looked && !chart.learned?.off, nameless = song.title === UNNAMED || !song.artist;
   if (!mayLook() || (!wordless && song.title !== UNNAMED)) return null;
   const guesses = song.youtube && nameless ? await videoDetails(song.youtube).catch(() => []) : [], out = {};

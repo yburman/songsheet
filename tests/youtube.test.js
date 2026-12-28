@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { onYouTube, plain, readKeyLink, trouble, videos } from "../src/data/youtube.js";
+import { onYouTube, pickVideo, plain, readKeyLink, trouble, videos } from "../src/data/youtube.js";
 
 test("search results", () => {
   const item = (videoId, more = {}) => ({ id: { videoId }, snippet: { title: "Rock &amp; Roll &#39;n&quot;", channelTitle: "A &lt;B&gt;", publishedAt: "2009-10-25T06:57:33Z", thumbnails: { medium: { url: "https://i.ytimg.com/vi/x/mqdefault.jpg" } }, ...more } });
@@ -21,4 +21,12 @@ test("search links", () => {
   assert.equal(onYouTube("a & b"), "https://www.youtube.com/results?search_query=a%20%26%20b");
   assert.equal(readKeyLink("search=AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE0"), "AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE0");
   assert.equal(readKeyLink("search=<b>"), null);
+});
+test("the video of a song is only picked when both names fit", () => {
+  const v = (id, title, channel) => ({ id, title, channel }), song = { title: "Let Her Go", artist: "Passenger" };
+  const pick = (...found) => pickVideo(found, song)?.id;
+  assert.equal(pick(v(1, "Let Her Go (Live)", "Passenger"), v(2, "Let Her Go cover", "Someone"), v(3, "Passenger | Let Her Go (Official Video)", "Passenger")), 3);
+  assert.equal(pick(v(1, "Let Her Go", "Passenger - Topic")), 1);
+  assert.equal(pick(v(1, "Let Her Go", "Mac DeMarco"), v(2, "Holes", "Passenger")), undefined);
+  assert.equal(pickVideo([v(1, "Hello (Live)", "X")], { title: "Hello - Live", artist: "X" })?.id, 1);
 });

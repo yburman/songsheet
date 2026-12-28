@@ -1,11 +1,14 @@
 // Searching YouTube with its official Data API. The site has no server and its code is public, so no key can be kept in it:
 // YouTube's policies forbid that (III.D.1). The person using the app makes a free key once, and it stays on their devices.
 // A key gets 100 searches a day, so a search only runs when asked for, and answers are remembered until the page closes.
-const KEY = "songsheet-youtube-key", API = "https://www.googleapis.com/youtube/v3/";
+import { plain as bare, sameArtist } from "../songbook/match.js";
+import { ask as github, encode, place } from "./online.js";
+
+const KEY = "songsheet-youtube-key", OFF = "off", CARRIED = "youtube-search.json", API = "https://www.googleapis.com/youtube/v3/";
 export class SearchTrouble extends Error {}
 
-export const searchKey = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
-export const forgetKey = () => localStorage.removeItem(KEY);
+export const searchKey = () => { try { const key = localStorage.getItem(KEY); return key === OFF ? null : key; } catch { return null; } };
+export const forgetKey = () => localStorage.setItem(KEY, OFF); // so it doesn't come back from the online library
 const looksRight = (key) => /^[\w-]{30,100}$/.test(key);
 
 /** The same search on YouTube's own site, which needs no key. */
@@ -35,6 +38,15 @@ export async function keepKey(key) {
   if (!looksRight(key)) throw new SearchTrouble("That doesn't look like a YouTube key. It is one long line of letters and numbers.");
   await ask("videos", { part: "id", id: "jNQXAC9IVRw" }, key);
   localStorage.setItem(KEY, key);
+  carryKey().catch((e) => console.warn("search key", e));
+}
+/** Devices that share an online library share the key too, through that private repository. */
+export async function carryKey() {
+  const where = place(), here = searchKey();
+  if (!where || (!here && localStorage.getItem(KEY) === OFF)) return;
+  const path = `repos/${where.repo}/contents/${CARRIED}`, r = await github(where, path), file = r.ok ? await r.json() : null, there = file && JSON.parse(atob(file.content.replace(/\s/g, ""))).key;
+  if (!here) { if (looksRight(there ?? "")) localStorage.setItem(KEY, there); return; }
+  if (here !== there && (r.ok || r.status === 404)) await github(where, path, { method: "PUT", body: { message: "Save the YouTube search key", content: encode({ key: here }), ...(file && { sha: file.sha }) } });
 }
 
 /** For the part of an address after #, to give another device the key. */
@@ -61,4 +73,12 @@ export async function searchVideos(words) {
     remembered.set(same, videos(await ask("search", { part: "snippet", type: "video", videoEmbeddable: "true", videoSyndicated: "true", maxResults: "8", q }, searchKey())));
   }
   return remembered.get(same);
+}
+
+/** The first result that is surely the song, or null: its title has the song's name, and it or its channel the artist's. */
+export function pickVideo(found, { title, artist }) {
+  const name = bare(title), by = bare(artist.split(/,|;| & | feat\.? | ft\.? /i)[0].replace(/^the\s+/i, "")), wanted = title.toLowerCase();
+  const other = (t) => ["live", "cover", "karaoke", "remix", "lesson", "tutorial", "reaction", "instrumental", "sped up", "slowed"].some((w) => new RegExp(`\\b${w}\\b`, "i").test(t) && !wanted.includes(w));
+  const whole = (t) => t.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, "");
+  return found.find((v) => name && whole(v.title).includes(name) && (!by || whole(v.title).includes(by) || whole(v.channel).includes(by) || sameArtist(artist, v.channel)) && !other(v.title)) ?? null;
 }

@@ -1,5 +1,6 @@
 // Finding a video by name on the first page: the search, its results, and setting it up once.
 import { forgetKey, keepKey, keyLink, onYouTube, readKeyLink, searchKey, SearchTrouble, searchVideos } from "../data/youtube.js";
+import { videoId } from "../sources.js";
 import { $, button, closeBox, done, el, field, openBox, sureButton } from "./dom.js";
 import { code } from "./send.js";
 
@@ -51,18 +52,39 @@ function results(words, found) {
   show(el("div", "bar", el("p", "", "Results from ", link(onYouTube(words), "YouTube")), settings()), list);
 }
 
+/* ---------- The video of one song ---------- */
+
+/** Finds a video for a song that is open. `use` gets its id. */
+export function videoBox({ title, artist }, use) {
+  const words = [title, artist].filter(Boolean).join(" "), found = el("div"), pick = (id) => { closeBox(); use(id); };
+  const pasted = field("Paste the video's link", { type: "text", inputMode: "url", placeholder: "https://…" }), error = Object.assign(el("p", "error"), { role: "alert" });
+  const form = el("form", "stack", pasted.node, error, Object.assign(el("button", "primary", "Use this video"), { type: "submit" }));
+  form.onsubmit = (e) => { e.preventDefault(); const id = videoId(pasted.input.value); if (id) pick(id); else error.textContent = "That doesn't look like a YouTube link."; };
+  const search = async () => {
+    found.replaceChildren(el("p", "", "Searching YouTube…"));
+    try {
+      const list = await searchVideos(words);
+      found.replaceChildren(el("p", "", "Results from ", link(onYouTube(words), "YouTube")), el("ul", "videos", ...list.map((v) => { const b = button("video-row", "", () => pick(v.id)); b.append(picture(v), el("span", "", ...about(v))); return el("li", "", b); })));
+    } catch (e) { found.replaceChildren(el("p", "error", why(e))); }
+  };
+  if (searchKey()) search();
+  else found.append(el("p", "", link(onYouTube(words), "Look for it on YouTube"), ", then copy the video's link and paste it below."),
+    button("done", "Find videos by itself from now on (set up once)", () => setUp(words, () => videoBox({ title, artist }, use))));
+  openBox(el("h2", "", "Choose a video"), found, form, button("done", "Cancel", closeBox));
+}
+
 /* ---------- Setting up ---------- */
 
 const settings = () => button("plain", "Search settings", manage);
 
-function setUp(words) {
+export function setUp(words, then = () => words && searchFor(words)) {
   const key = field("4. Paste the key here", { type: "password", autocomplete: "off", spellcheck: false });
   const error = Object.assign(el("p", "error"), { role: "alert" }), go = Object.assign(el("button", "primary", "Turn on search"), { type: "submit" }), form = el("form", "stack", key.node, error, go);
   form.onsubmit = async (e) => {
     e.preventDefault();
     go.disabled = true;
     error.textContent = "";
-    try { await keepKey(key.input.value.trim()); closeBox(); if (words) searchFor(words); } catch (x) { error.textContent = why(x); } finally { go.disabled = false; }
+    try { await keepKey(key.input.value.trim()); closeBox(); then(); } catch (x) { error.textContent = why(x); } finally { go.disabled = false; }
   };
   openBox(el("h2", "", "Search YouTube here"),
     el("p", "", "YouTube asks for a free key from your own Google account. It allows 100 searches a day and needs no payment card. You do this once."),
@@ -70,7 +92,7 @@ function setUp(words) {
       el("li", "", link("https://console.cloud.google.com/apis/library/youtube.googleapis.com", "Open YouTube Data API v3"), ". Create a project if Google asks for one, with any name. Then press ", el("b", "", "Enable"), "."),
       el("li", "", link("https://console.cloud.google.com/apis/credentials", "Open Credentials"), ". Press Create credentials, then ", el("b", "", "API key"), "."),
       el("li", "", "So nobody else can use the key, limit it to websites and add ", el("b", "", `${location.origin}/*`), ". Under API restrictions, choose YouTube Data API v3. Save, then copy the key.")),
-    form, el("p", "small", "The key stays in this browser. Searches go to YouTube, under ", link("https://www.youtube.com/t/terms", "YouTube's terms"), " and ", link("https://policies.google.com/privacy", "Google's privacy policy"), "."),
+    form, el("p", "small", "The key stays in this browser and, if you keep your songs online, in that private storage, so your other devices can search too. Searches go to YouTube, under ", link("https://www.youtube.com/t/terms", "YouTube's terms"), " and ", link("https://policies.google.com/privacy", "Google's privacy policy"), "."),
     button("plain", "Cancel", closeBox));
 }
 

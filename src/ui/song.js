@@ -1,16 +1,18 @@
 // The song page: chords over lyrics, strumming, capo, key and playback.
-import { bookChart, followSheet, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords, unfollow } from "../chart.js";
+import { bookChart, followSheet, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords, unfollow, withLyrics } from "../chart.js";
 import { canSeparate } from "../analysis/index.js";
 import { findKey } from "../analysis/chords.js";
 import { isHebrew, LOOKED, rightPassages } from "../analysis/passages.js";
 import * as library from "../data/library.js";
 import { fetchRecording, news as arrivals, waiting } from "../data/recordings.js";
 import { SITE } from "../data/lrclib.js";
-import { missing } from "../data/realwords.js";
+import { bare, mayLook, missing } from "../data/realwords.js";
 import { news as lessons } from "../data/spread.js";
 import { unlearn } from "../learn.js";
 import { canFlip, flip, LONGEST_PASTE, pastedChart, readPaste, readSheet, siteName } from "../songbook/pasted.js";
+import { videosOf } from "../songbook/book.js";
 import { videoId } from "../sources.js";
+import { pickVideo, searchKey, searchVideos } from "../data/youtube.js";
 import { arrangeTab } from "../tab/arrange.js";
 import { BARS } from "../tab/write.js";
 import { capoOptions, chordName, fingerings, INTERVALS, keyName, same, shared, speller, voicings } from "../theory.js";
@@ -20,12 +22,14 @@ import { dropGuitar, findGuitar, news, state as guitar } from "./guitar.js";
 import { filePlayer, silentPlayer, steady, youtubePlayer } from "./players.js";
 import { sendBox } from "./send.js";
 import { pluckChord } from "./sound.js";
+import { videoBox } from "./youtube.js";
 import { drawTab, playLine, tabBox } from "./tab.js";
 
 let song = null, chart = null, sheet = [], view = null, useRecording = null, removeSong = null;
 let shown = [];       // the shape for each chord, or null where simplifying made it a repeat
 let plan = [];        // what to finger for each chord, with easier stand-ins (see fingerings)
 let marks = [];       // elements for each chord
+let paced = false;    // whether the lines have times from the lyrics, though nothing was heard
 let rows = [], loop = null;
 let voiced = [], voicedRow = -1, voicedCount = 0; // the words of each row, and how many are lit in the row being sung
 let live = { chord: -1, row: -1, slot: -1 };
@@ -50,6 +54,7 @@ export async function openSong(id, { addRecording, forget }) {
   if (isTimed(chart) && !chart.book) chart.key = findKey(chart.chords); // how it is worked out got better since some songs were saved
   delete view.show; // every song opens on its chords, with the tab one tap away
   loop = null;
+  looked = false;
   const sound = await library.getAudio(id).catch(() => null);
   if (mine !== opened) return;
   audio = sound;
@@ -64,22 +69,69 @@ export async function openSong(id, { addRecording, forget }) {
   if (expected()) bring(); else usePlayer(best());
   chordsAt = 0;
   put(0);
-  lookForPassages(song).then(() => lookForWords(song));
+  lookForPassages(song).then(() => lookForVideo(song)).then(() => lookForWords(song));
+}
+
+/** Songs from the chord database get their video when they are opened: from the database, or else from YouTube's search when that is set up. */
+async function lookForVideo(mine) {
+  if (mine !== song || song.youtube || audio || isTimed(chart) || !chart.book || chart.book.text || chart.videoless) return;
+  try {
+    const dead = chart.dead ?? [], good = (id) => !dead.includes(id), { title, artist } = song;
+    let id = (await videosOf(title, artist)).find(good);
+    if (!id && searchKey()) id = pickVideo((await searchVideos([title, artist].filter(Boolean).join(" "))).filter((v) => good(v.id)), song)?.id;
+    if (id && mine === song && !song.youtube) { chart.found = true; useVideo(id); }
+  } catch (e) { console.warn("looking for a video", e); } // tried again next time
+}
+/** Play the song through this video from now on. */
+function useVideo(id) {
+  song.youtube = id;
+  chart.offset = 0;
+  delete chart.videoless;
+  saveSoon();
+  if ((player?.paused ?? true) && !audio && !getting) { delete view.sound; usePlayer("video"); }
+}
+const chooseVideo = () => videoBox(song, (id) => { picked = false; delete chart.found; useVideo(id); });
+/** A video that the app found can't play here, as its owner may have it: try the next one. */
+async function videoFailed(why) {
+  const mine = song;
+  chart.dead = [...(chart.dead ?? []), song.youtube];
+  delete chart.found;
+  song.youtube = null;
+  saveSoon();
+  await usePlayer("silent");
+  await lookForVideo(mine);
+  if (mine === song && !song.youtube) note(why, button("inline", "Find another video", chooseVideo));
+}
+/** The times come with the lyrics, so a video of another length may not go with them. */
+function checkFit() {
+  if (!paced || mode !== "video" || chart.offset || lining || !player?.length) return;
+  if (Math.abs(player.length - chart.duration) > 5) note("This video isn't as long as the recording the lyrics were timed on, so the lines may be off.", button("inline", "Line them up", () => { lining = true; drawSource(); }));
 }
 
 /** Songs saved without a name or with misheard words get their real ones when they are opened. */
 async function lookForWords(mine) {
   if (mine !== song) return;
+  const wordless = bare({ chart });
   try {
-    const found = await missing({ ...song, chart });
-    if (!found || mine !== song) return;
+    const found = await missing({ ...song, chart }, videoLength);
+    if (mine !== song || (wordless && !bare({ chart }))) return; // they pasted some in the meantime
+    if (!found) { if (wordless) { looked = true; relay(); } return; }
     if (found.title) Object.assign(song, { title: found.title, artist: found.artist });
     if (found.lyrics !== undefined) chart.looked = true;
-    if (found.lyrics) Object.assign(chart, { lyrics: found.lyrics, lyricsFrom: SITE });
+    if (found.lyrics) chart = { ...(wordless ? withLyrics(chart, found.lyrics, found.seconds) : { ...chart, lyrics: found.lyrics }), lyricsFrom: SITE };
     names();
-    if (found.lyrics) steadily(relay);
+    if (found.lyrics) { lengths(); steadily(relay); }
     saveSoon();
   } catch (e) { console.warn("looking up words", e); } // tried again next time
+}
+/** How long the song's video is, or 0 when there is none or it doesn't say within a few seconds. */
+async function videoLength() {
+  const mine = song;
+  for (let i = 0; i < 12 && song === mine && mine.youtube && ["video", "silent"].includes(mode); i++) {
+    if (mode === "video" && player?.length) return player.length;
+    await new Promise((go) => setTimeout(go, 200));
+  }
+  return 0;
 }
 
 /** Hebrew songs heard before the app knew the prayer book get their prayers and verses put right when they are opened. */
@@ -141,10 +193,10 @@ function names() {
 function head() {
   document.title = `${song.title} ${hasChords(chart) ? "chords" : "tab"}`;
   names();
-  $("total").textContent = clock(chart.duration);
-  $("seek").max = chart.duration;
+  lengths();
   $("seek").value = 0;
 }
+function lengths() { $("total").textContent = clock(chart.duration); $("seek").max = chart.duration; }
 
 function note(text, act) { $("note").replaceChildren(text, ...(act ? [" ", act] : [])); $("note").hidden = !text; }
 
@@ -153,19 +205,28 @@ const WEAK = {
   "whisper-small": "The best lyrics model for this language could not be loaded, so a weaker one wrote down these words. Add the song again to retry, or paste the lyrics.",
 };
 
+let looked = false; // whether this song's words were looked for and not found
+/** Whether the lines have times, so the page can follow the music and the music the page. */
+const lined = () => isTimed(chart) || paced;
+function drawTrack() { $("track").hidden = $("loop").hidden = !lined(); $("pulse").hidden = !isTimed(chart); }
+
 /** Work out the rows again after the lyrics change. */
 function relay() {
   const { rows: r, timing } = layOut(chart);
   sheet = r;
+  paced = timing === "paced";
+  drawTrack();
   drawOrigin();
   note(timing === "none" ? (chart.wordsFailed ? "The lyrics model could not be loaded, so here are the chords in order. You can paste the lyrics instead."
       : "No words were heard in this song, so here are the chords in order. You can paste the lyrics.")
-    : timing === "hand" ? (chart.lyrics.trim() ? "Which word each chord sits on is a guess. Verses and choruses are matched to the chart, and chords are spread out evenly." : "The database has no lyrics.")
+    : timing === "hand" ? (chart.lyrics.trim() ? "Which word each chord sits on is a guess. Verses and choruses are matched to the chart, and chords are spread out evenly." : mayLook() && !looked && bare({ chart }) ? "Looking for the lyrics…" : "No lyrics were found for this song.")
+    : timing === "paced" ? "The lines follow the song. Which word each chord sits on is a guess."
     : timing === "pasted" && canFlip(chart.book.text) ? "Sites write chords over Hebrew in different directions. If the order looks backwards, turn it around."
     : timing === "words" && WEAK[chart.model] && !chart.lyrics.trim() && !chart.learned?.words ? WEAK[chart.model]
     : timing === "rough" ? "These lyrics could not be matched to the singing, so chords may sit over the wrong words."
-      : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "", timing === "pasted" && canFlip(chart.book.text) ? button("inline", "Turn the chords around", () => { rewrite(flip(chart.book.text)); relay(); saveSoon(); }) : timing === "hand" && !chart.lyrics.trim() && button("inline", "Paste them", editBox));
+      : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "", timing === "pasted" && canFlip(chart.book.text) ? button("inline", "Turn the chords around", () => { rewrite(flip(chart.book.text)); relay(); saveSoon(); }) : timing === "hand" && !chart.lyrics.trim() && (looked || !mayLook() || !bare({ chart })) && button("inline", "Paste them", editBox));
   render();
+  checkFit();
 }
 
 /** Lay out a copied sheet again after its text changed, keeping the reader's own settings. */
@@ -187,9 +248,10 @@ function drawOrigin() {
   } else if (!timed) {
     kids.push(el("b", "", "From the chord database, not verified."), ` Written by people for “${book.title}” by ${book.artist}. ${book.checked ? "Its key matches the real recording, so it is probably the right song, but single chords can be wrong." : "Its key doesn't match the real recording, so it may be written for a capo, or belong to another song."}`);
     const n = book.others?.versions.length ?? 1;
+    if (chart.lyricsFrom && chart.lyrics.trim()) more.push(` The words come from ${chart.lyricsFrom}, where people write lyrics down.${paced ? ` Their times fit a recording of ${clock(chart.duration)}. If your video or recording starts earlier or later, use “Line up” in the options.` : ""}`);
     if (n > 1) {
       kids.push(" ", button("inline", `Version ${book.others.pick + 1} of ${n}: show next`, () => {
-        chart = { ...bookChart(book, book.others.versions, (book.others.pick + 1) % n, chart.lyrics), offset: chart.offset, ...(chart.tab && { tab: chart.tab }), ...(chart.learned && { learned: chart.learned }) };
+        chart = { ...bookChart(book, book.others.versions, (book.others.pick + 1) % n, chart.lyrics, paced ? chart.duration : 0), offset: chart.offset, ...(chart.looked && { looked: true }), ...(chart.lyricsFrom && { lyricsFrom: chart.lyricsFrom }), ...(chart.tab && { tab: chart.tab }), ...(chart.learned && { learned: chart.learned }) };
         head();
         relay();
         saveSoon();
@@ -499,7 +561,7 @@ function drawSheet() {
       const t = tags(r.tail);
       if (t.length) row.append(el("span", "tail", ...t));
     }
-    if (isTimed(chart)) row.onclick = () => { seek(r.start); rejoin(); tick(); };
+    if (lined()) row.onclick = () => { seek(r.start); rejoin(); tick(); };
     return row;
   });
   voiced = rows.map((row) => [...row.querySelectorAll(".word")]);
@@ -592,10 +654,9 @@ function editBox() {
     Object.assign(song, { title: title.input.value.trim() || song.title, artist: artist.input.value.trim(), youtube });
     if (!sheet) {
       if (chart.learned?.lyrics && words.input.value !== chart.lyrics) { const { lyrics: _, ...rest } = chart.learned; chart.learned = words.input.value.trim() ? rest : { off: true }; } // theirs now
-      if (words.input.value !== chart.lyrics) delete chart.lyricsFrom;
-      chart.lyrics = words.input.value;
+      if (words.input.value !== chart.lyrics) { delete chart.lyricsFrom; if (!isTimed(chart)) chart.looked = true; chart = withLyrics(chart, words.input.value); }
     } else if (copied !== sheet) rewrite(copied);
-    if (moved) { chart.offset = 0; delete view.sound; picked = false; usePlayer(best()); }
+    if (moved) { chart.offset = 0; delete chart.found; if (youtube) delete chart.videoless; else chart.videoless = true; delete view.sound; picked = false; usePlayer(best()); }
     head();
     relay();
     saveSoon();
@@ -649,7 +710,8 @@ function optionsBox() {
     from.setAttribute("role", "group");
     from.setAttribute("aria-label", "Sound from");
     list.append(el("div", "line", "Sound", from));
-  } else list.append(row("Add a YouTube link for sound", "", editBox));
+  } else list.append(row("Find a video for sound", "", () => chooseVideo()));
+  if (song.youtube) list.append(row("Choose another video", "", () => chooseVideo()));
   if (mode === "video" || (mode === "file" && song.youtube)) list.append(row(`Line up with the ${mode === "file" ? "recording" : "video"}`, "", () => { closeBox(); lining = true; drawSource(); }));
   list.append(recording);
   list.append(row("Edit song and lyrics", "", editBox), row("Send to another device", "", () => sendBox({ ...song, chart: { ...chart, view: { ...view } } })));
@@ -797,7 +859,7 @@ const best = () => { if (audio && !picked) return "file"; const can = [audio && 
 let lining = false, stuck = 0; // whether the line-up buttons show, and the wait for a video that didn't start
 
 async function usePlayer(want, start = 0) {
-  const { id } = song, at = ++opened, events = { onChange: changed, onError: (m) => at === opened && note(m) };
+  const { id } = song, at = ++opened, events = { onChange: changed, onError: (m) => { if (at === opened) { if (want === "video" && chart.found) videoFailed(m); else note(m); } } };
   player?.close();
   player = null;
   playing(false);
@@ -809,14 +871,14 @@ async function usePlayer(want, start = 0) {
   aim = null;
   dock(want === "video");
   place = want === "video" ? Math.max(0, start - offset()) : 0;
-  $("away").hidden = want === "file" || !!getting || !song.youtube;
-  $("away").textContent = want === "video" ? "Hide video and sound" : "Show video";
+  $("away").hidden = want === "file" || !!getting;
+  $("away").textContent = want === "video" ? "Hide video and sound" : song.youtube ? "Show video" : "Find a video for sound";
   $("play").disabled = true;
-  $("track").hidden = $("loop").hidden = $("pulse").hidden = !isTimed(chart);
+  drawTrack();
   drawSource();
   let next;
   try {
-    next = want === "file" ? filePlayer(audio, events) : want === "video" ? await youtubePlayer(song.youtube, $("screen"), { ...events, start }) : silentPlayer(chart.duration, events);
+    next = want === "file" ? filePlayer(audio, events) : want === "video" ? await youtubePlayer(song.youtube, $("screen"), { ...events, start }) : silentPlayer(() => chart.duration, events);
   } catch (e) {
     if (at !== opened) return;
     await usePlayer(audio ? "file" : "silent");
@@ -831,10 +893,12 @@ async function usePlayer(want, start = 0) {
   $("play").disabled = !!getting;
   measure();
   tick();
+  checkFit();
 }
 
 /** YouTube's rules don't let a hidden video play on, so hiding it stops its sound. The page carries on from the same place without it. */
 $("away").onclick = async () => {
+  if (!song.youtube) return chooseVideo();
   const { id } = song, t = now(), on = !player?.paused, want = mode === "video" ? "silent" : "video";
   view.sound = want;
   picked = true;
@@ -905,16 +969,16 @@ function drawSource() {
   const kids = [];
   if (lining) {
     const which = mode === "file" ? "lead" : "offset", nudge = (d) => () => { chart[which] = Math.round(((chart[which] || 0) + d) * 100) / 100; saveSoon(); tick(); };
-    const first = button("pill", "First chord is now", () => { if (player) { chart[which] = Math.round((player.time - chart.chords[0].start) * 100) / 100; saveSoon(); tick(); } });
+    const first = button("pill", paced ? "First words are now" : "First chord is now", () => { if (player) { chart[which] = Math.round((player.time - (paced ? sheet.find((r) => r.words).start : chart.chords[0].start)) * 100) / 100; saveSoon(); tick(); } });
     const sooner = button("plain", "Earlier", nudge(-0.2)), later = button("plain", "Later", nudge(0.2));
     sooner.setAttribute("aria-label", "Move the chords earlier");
     later.setAttribute("aria-label", "Move the chords later");
-    kids.push(el("span", "", `Play the ${mode === "file" ? "recording" : "video"}, and press this when you hear the first chord.`), first, ...(isTimed(chart) ? [sooner, later] : []), button("plain", "Done", () => { lining = false; drawSource(); }));
+    kids.push(el("span", "", `Play the ${mode === "file" ? "recording" : "video"}, and press this when you hear the first ${paced ? "words" : "chord"}.`), first, ...(lined() ? [sooner, later] : []), button("plain", "Done", () => { lining = false; drawSource(); }));
   } else if (getting) {
     kids.push(el("span", "", "Getting your recording… ", Object.assign(el("span"), { id: "getting", textContent: `${Math.round(getting.part * 100)}%` })), button("plain", "Don't wait", () => { getting = null; usePlayer(best()); }));
   } else if (mode === "silent") {
     kids.push(el("span", "", "No sound. Play scrolls the page."));
-    if (!song.youtube) kids.push(button("inline", "Add a YouTube link", editBox));
+    if (!song.youtube) kids.push(button("inline", "Find its video", chooseVideo));
     kids.push(picker("Add a recording", addSound));
   }
   $("source").classList.toggle("need", lining || !!getting);
@@ -937,13 +1001,13 @@ function tick() {
   const t = now(), paused = player?.paused ?? true;
   offerTop(paused);
   if (!exact()) glide(t, paused);
-  if (!isTimed(chart)) return;
+  if (!lined()) return;
   if (loop?.to != null && !paused && aim === null && (t >= loop.end - 0.03 || t < loop.start - 0.5)) seek(loop.start);
   // Touching the page only when something changed keeps the browser from laying it out again for every frame.
   if ($("now").textContent !== clock(t)) $("now").textContent = clock(t);
   if ((document.activeElement !== $("seek") || !paused) && (paused || Math.abs($("seek").value - t) >= 0.2)) $("seek").value = t;
 
-  let c = find(chart.chords, t + 0.02, (x) => x.start);
+  let c = paced ? -1 : find(chart.chords, t + 0.02, (x) => x.start); // a guess isn't worth lighting up
   if (c >= 0 && t > chart.chords[c].end) c = -1;
   while (c >= 0 && !shown[c]) c--;
   if (c !== live.chord) {
@@ -971,7 +1035,7 @@ function tick() {
     }
     else if (line.node) follow(line.node, line.node.nextElementSibling, line.part);
   } else drift = null;
-  pulse(t, paused, c);
+  if (!paced) pulse(t, paused, c);
   if (chart.strum && !preview.timer) {
     const st = chart.strum, b = find(chart.beats, t, (x) => x);
     if (paused || b < st.phase || b + 1 >= chart.beats.length) mark(-1);
@@ -1009,7 +1073,7 @@ function tabLine(t) {
 
 const NUDGE = 24, REST = 350; // pixels too few to mean another line, and how long the page lies still before the song moves
 /** Whether every line on the page has its own time. */
-const exact = () => isTimed(chart) && !($("pane-chords").hidden && (chart.tab ?? made)?.from === undefined);
+const exact = () => lined() && !($("pane-chords").hidden && (chart.tab ?? made)?.from === undefined);
 
 function put(y) { window.scrollTo({ top: y, behavior: "instant" }); ours = scrollY; drift = null; }
 function rejoin() { scrolledAt = 0; away = false; drift = null; $("follow").hidden = true; }
@@ -1232,6 +1296,7 @@ function playing(on) {
 function changed() {
   const on = player && !player.paused;
   if (on && mode === "video" && !lining && !$("source").hidden && player.running) drawSource();
+  if (on && mode === "video" && player.running) checkFit();
   playing(!!on);
   if (on && aim !== null && !sent && began === null) go();
   if (on && !running) { running = true; frame(); } else tick();

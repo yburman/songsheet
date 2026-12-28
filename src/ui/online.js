@@ -1,6 +1,7 @@
 // Setting up the online library, and saying how it is doing.
 import { connect, disconnect, NAME, place, readInvitation, sync, Trouble } from "../data/online.js";
 import { LARGEST, sending, syncRecordings, used } from "../data/recordings.js";
+import { carryKey } from "../data/youtube.js";
 import { $, button, closeBox, done, el, field, openBox, sureButton } from "./dom.js";
 import { bringBox, codeLine, connectingLink, copyButton, drawMove, inPhoneBrowser, toHomeBox } from "./move.js";
 import { code } from "./send.js";
@@ -19,6 +20,7 @@ export async function refresh() {
   say("Checking your online library…");
   try {
     if (await sync()) await redraw();
+    await carryKey().catch((e) => console.warn("search key", e));
     const saved = "Saved online. Every device you connect has these songs.";
     say(saved);
     const big = await syncRecordings((nth, count) => say(`Songs are saved online. Saving recording ${nth} of ${count}. Keep this page open.`));
