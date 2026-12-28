@@ -6,7 +6,7 @@ import { parseChart, plain } from "../src/songbook/match.js";
 import { harte } from "./harte.js";
 import { PER_FILE } from "../src/songbook/book.js";
 
-const act = (artist) => plain(artist.split(/,/)[0].replace(/^the\s+/i, "").replace(/ (and|&) /gi, " "));
+const actOf = (artist) => plain(artist.split(/,/)[0].replace(/^the\s+/i, "").replace(/ (and|&) /gi, " "));
 const OUT = new URL("../public/songbook/", import.meta.url), songs = new Map();
 const major = (tonic, minor) => (tonic + (minor ? 3 : 0)) % 12;
 let charts = 0;
@@ -16,7 +16,7 @@ for (const line of fs.readFileSync(process.argv[2], "utf8").split("\n")) {
   if (chords.length < 8 || new Set(chords.map((c) => c.root)).size < 2) continue;
   // Many of the database's song IDs are wrong. A chart in the key measured from the real recording is very likely the right song.
   const key = findKey(chords), checked = r.key !== null && r.key >= 0 && major(key.tonic, key.minor) === major(r.key, r.mode === 0);
-  const id = `${plain(r.title)}|${act(r.artist)}`;
+  const id = `${plain(r.title)}|${actOf(r.artist)}`;
   if (!songs.has(id)) songs.set(id, { title: r.title, artist: r.artist, charts: [], tempo: r.tempo, meter: r.meter });
   const s = songs.get(id);
   if (!s.charts.some((c) => c.text === r.chords)) { s.charts.push({ text: r.chords, checked }); charts++; }
@@ -26,7 +26,7 @@ let whole = 0, timed = 0;
 const first = new Map();
 for (const line of process.argv[4] ? fs.readFileSync(process.argv[4], "utf8").split("\n") : []) {
   if (!line) continue;
-  const c = JSON.parse(line), id = `${plain(c.title)}|${act(c.artist)}`, chords = [];
+  const c = JSON.parse(line), id = `${plain(c.title)}|${actOf(c.artist)}`, chords = [];
   c.chords.forEach(([t, name], i) => { const x = harte(name), end = c.chords[i + 1]?.[0] ?? c.duration; if (!x || end - t <= 0.05) return;
     // A riff that drops the third for a moment is still played over the chord around it.
     const near = [harte(c.chords[i - 1]?.[1] ?? "N"), harte(c.chords[i + 1]?.[1] ?? "N")].find((n) => n && n[0] === x[0] && n[1] !== "5"), last = chords.at(-1);
