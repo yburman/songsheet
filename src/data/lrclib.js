@@ -91,6 +91,14 @@ function shared(a, b) {
   return [...x].filter((w) => y.has(w)).length / Math.max(1, Math.min(x.size, y.size));
 }
 
+/** The words with this number, when they still have times and go with a recording `duration` seconds long, or null. */
+export async function byNumber(id, duration) {
+  try {
+    const r = await fetch(`${API.replace(/search\?$/, "get/")}${id}`, { signal: AbortSignal.timeout(WAIT) }), x = r.ok ? await r.json() : null;
+    return x && timed(x) && Math.abs(x.duration - duration) <= 3 ? inVerses(x.syncedLyrics, x.plainLyrics ?? "") : null;
+  } catch { return null; }
+}
+
 /**
  * The words of a song, or null: { text, timed, off, duration, others }. `text` has a time stamp on every line when `timed` says so, and `off` says how many
  * seconds shorter or longer that recording is. `others` are up to two more texts with times, in case the singing shows that these are of another

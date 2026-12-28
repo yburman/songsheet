@@ -3,7 +3,7 @@
 Chordonomicon lists chords by Spotify ID, without titles. Three openly licensed track lists supply the title,
 artist and measured key for some of those IDs, and MusicBrainz, whose editors link recordings to Spotify, the title
 and artist of more. MusicBrainz and Wikidata also know the YouTube videos of many songs: those go into videos.json. Run in an empty folder, with about 4 GB free, after: pip install duckdb pyarrow
-Then: node tools/build-songbook.mjs songs.json videos.json
+Then: python tools/complete.py, and node tools/build-songbook.mjs songs.json videos.json complete.json discogs.json
 """
 import os
 import urllib.request
@@ -56,19 +56,19 @@ db.register("hits", pq.read_table("videos.parquet"))
 db.sql(f"""
 create table chords as select * from {read.format('chords.csv')};
 create table tracks as
-  select id, arg_min(title, list) title, arg_min(artist, list) artist, max(popularity) popularity, arg_min(key, list) key, arg_min(mode, list) mode, true listed from (
-    select track_id id, name title, track_artists artist, try_cast(popularity as double) popularity, try_cast(key as double)::int key, try_cast(mode as double)::int mode, 1 list
+  select id, arg_min(title, list) title, arg_min(artist, list) artist, max(popularity) popularity, arg_min(key, list) key, arg_min(mode, list) mode, arg_min(tempo, list) tempo, arg_min(meter, list) meter, true listed from (
+    select track_id id, name title, track_artists artist, try_cast(popularity as double) popularity, try_cast(key as double)::int key, try_cast(mode as double)::int mode, try_cast(tempo as double) tempo, try_cast(time_signature as double)::int meter, 1 list
       from {read.format('tracks_a.csv')}
     union all
-    select track_id, track_name, replace(artists, ';', ', '), try_cast(popularity as double), try_cast(key as double)::int, try_cast(mode as double)::int, 2
+    select track_id, track_name, replace(artists, ';', ', '), try_cast(popularity as double), try_cast(key as double)::int, try_cast(mode as double)::int, try_cast(tempo as double), try_cast(time_signature as double)::int, 2
       from {read.format('tracks_b.csv')}
     union all
-    select spotify_id, name, artists, try_cast(popularity as double), try_cast(key as double)::int, try_cast(mode as double)::int, 3
+    select spotify_id, name, artists, try_cast(popularity as double), try_cast(key as double)::int, try_cast(mode as double)::int, try_cast(tempo as double), try_cast(time_signature as double)::int, 3
       from {read.format('tracks_c.csv')})
   where title is not null group by id;
 -- MusicBrainz only names what the lists don't have, since it knows neither the key nor how popular a song is.
 insert into tracks
-  select substr(split_part(url, '{TRACK}', 2), 1, 22) track, any_value(recordings.name), any_value(credits.name), null, null, null, false
+  select substr(split_part(url, '{TRACK}', 2), 1, 22) track, any_value(recordings.name), any_value(credits.name), null, null, null, null, null, false
   from urls join links on links.entity1 = urls.id join recordings on recordings.id = links.entity0 join credits on credits.id = recordings.artist_credit
   where url like '%{TRACK}%' group by track having track not in (select id from tracks where id is not null);
 -- Some tracks came without an artist. Other songs by the same artist ID supply the name, those from the lists first.
@@ -76,7 +76,7 @@ create table acts as
   select spotify_artist_id id, coalesce(mode(artist) filter (where listed), mode(artist)) artist from tracks join chords on tracks.id = spotify_song_id
   where artist is not null and artist not like '%, %' group by 1;
 copy (
-  select title, coalesce(tracks.artist, acts.artist) artist, coalesce(popularity, 0) popularity, key, mode, chords
+  select title, coalesce(tracks.artist, acts.artist) artist, coalesce(popularity, 0) popularity, key, mode, round(tempo, 1) tempo, meter, chords
   from tracks join chords on tracks.id = spotify_song_id left join acts on acts.id = spotify_artist_id
   where coalesce(tracks.artist, acts.artist) is not null
   order by popularity desc, title, artist, chords

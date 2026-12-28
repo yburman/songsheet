@@ -75,6 +75,12 @@ export async function searchVideos(words) {
   return remembered.get(same);
 }
 
+/** How long videos are, in seconds, by id. A hundred times cheaper than a search. */
+export async function lengthsOf(ids) {
+  const body = await ask("videos", { part: "contentDetails", id: ids.join(",") }, searchKey());
+  return Object.fromEntries((body.items ?? []).map((v) => { const [, h = 0, m = 0, s = 0] = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(v.contentDetails?.duration ?? "") ?? []; return [v.id, 3600 * h + 60 * m + +s]; }));
+}
+
 /** The first result that is surely the song, or null: its title has the song's name, and it or its channel the artist's. */
 export function pickVideo(found, { title, artist }) {
   const name = bare(title), by = bare(artist.split(/,|;| & | feat\.? | ft\.? /i)[0].replace(/^the\s+/i, "")), wanted = title.toLowerCase();

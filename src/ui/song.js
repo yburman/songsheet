@@ -1,5 +1,5 @@
 // The song page: chords over lyrics, strumming, capo, key and playback.
-import { bookChart, followSheet, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords, unfollow, withLyrics } from "../chart.js";
+import { bookChart, chartOf, followSheet, hasChords, isTimed, layOut, LONGEST_LYRICS, roundWords, unfollow, withLyrics } from "../chart.js";
 import { canSeparate } from "../analysis/index.js";
 import { findKey } from "../analysis/chords.js";
 import { isHebrew, LOOKED, rightPassages } from "../analysis/passages.js";
@@ -10,9 +10,9 @@ import { bare, mayLook, missing } from "../data/realwords.js";
 import { news as lessons } from "../data/spread.js";
 import { unlearn } from "../learn.js";
 import { canFlip, flip, LONGEST_PASTE, pastedChart, readPaste, readSheet, siteName } from "../songbook/pasted.js";
-import { videosOf } from "../songbook/book.js";
+import { load, search, videosOf } from "../songbook/book.js";
 import { videoId } from "../sources.js";
-import { pickVideo, searchKey, searchVideos } from "../data/youtube.js";
+import { lengthsOf, pickVideo, searchKey, searchVideos } from "../data/youtube.js";
 import { arrangeTab } from "../tab/arrange.js";
 import { BARS } from "../tab/write.js";
 import { capoOptions, chordName, fingerings, INTERVALS, keyName, same, shared, speller, voicings } from "../theory.js";
@@ -22,6 +22,7 @@ import { dropGuitar, findGuitar, news, state as guitar } from "./guitar.js";
 import { filePlayer, silentPlayer, steady, youtubePlayer } from "./players.js";
 import { sendBox } from "./send.js";
 import { pluckChord } from "./sound.js";
+import { suggest } from "../analysis/suggest.js";
 import { videoBox } from "./youtube.js";
 import { drawTab, playLine, tabBox } from "./tab.js";
 
@@ -70,16 +71,42 @@ export async function openSong(id, { addRecording, forget }) {
   if (expected()) bring(); else usePlayer(best());
   chordsAt = 0;
   put(0);
-  lookForPassages(song).then(() => lookForVideo(song)).then(() => lookForWords(song));
+  lookForPassages(song).then(() => lookForTimes(song)).then(() => lookForVideo(song)).then(() => lookForWords(song));
+}
+
+const CLOSE = 4; // seconds that a video may be longer or shorter than the recording whose chords it goes with
+/** A song that came from the chord database before its chords had times gets the timed ones, unless the person wrote words for it. */
+async function lookForTimes(mine) {
+  const { book, lyrics, lyricsFrom, tab: own, learned } = chart;
+  if (mine !== song || audio || !book?.others || isTimed(chart) || (lyrics.trim() && !lyricsFrom) || learned) return;
+  try {
+    const [top] = await search(song.title, song.artist);
+    if (!top?.sure || !top.real) return;
+    const next = chartOf(top, await load(top));
+    if (mine !== song) return;
+    song.youtube = null; // it was found by name alone, and may be another recording
+    chart = { ...next, ...(own && { tab: own }) };
+    Object.assign(view, { capo: 0, shift: 0 });
+    delete view.swaps;
+    head();
+    await usePlayer("silent");
+    steadily(relay);
+    saveSoon();
+  } catch (e) { console.warn("looking for times", e); } // tried again next time
 }
 
 /** Songs from the chord database get their video when they are opened: from the database, or else from YouTube's search when that is set up. */
 async function lookForVideo(mine) {
-  if (mine !== song || song.youtube || audio || isTimed(chart) || !chart.book || chart.book.text || chart.videoless) return;
+  const real = chart.book?.real;
+  if (mine !== song || song.youtube || audio || (isTimed(chart) && !real) || !chart.book || chart.book.text || chart.videoless) return;
   try {
     const dead = chart.dead ?? [], good = (id) => !dead.includes(id), { title, artist } = song;
     let id = (await videosOf(title, artist)).find(good);
-    if (!id && searchKey()) id = pickVideo((await searchVideos([title, artist].filter(Boolean).join(" "))).filter((v) => good(v.id)), song)?.id;
+    if (!id && searchKey()) {
+      let found = (await searchVideos([title, artist].filter(Boolean).join(" "))).filter((v) => good(v.id));
+      if (real && found.length) { const long = await lengthsOf(found.map((v) => v.id)); found = found.filter((v) => Math.abs((long[v.id] ?? 0) - chart.duration) <= CLOSE); }
+      id = pickVideo(found, song)?.id;
+    }
     if (id && mine === song && !song.youtube) { chart.found = true; useVideo(id); }
   } catch (e) { console.warn("looking for a video", e); } // tried again next time
 }
@@ -105,8 +132,9 @@ async function videoFailed(why) {
 }
 /** The times come with the lyrics, so a video of another length may not go with them. */
 function checkFit() {
-  if (!paced || mode !== "video" || chart.offset || lining || !player?.length) return;
-  if (Math.abs(player.length - chart.duration) > 5) note("This video isn't as long as the recording the lyrics were timed on, so the lines may be off.", button("inline", "Line them up", () => { lining = true; drawSource(); }));
+  const real = chart.book?.real;
+  if (!(paced || real) || mode !== "video" || chart.offset || lining || !player?.length) return;
+  if (Math.abs(player.length - chart.duration) > (real ? CLOSE : 5)) note(`This video isn't as long as the recording the ${real ? "chords" : "lyrics"} were timed on, so the lines may be off.`, button("inline", "Line them up", () => { lining = true; drawSource(); }));
 }
 
 /** Songs saved without a name or with misheard words get their real ones when they are opened. */
@@ -119,7 +147,7 @@ async function lookForWords(mine) {
     if (!found) { if (wordless) { looked = true; relay(); } return; }
     if (found.title) Object.assign(song, { title: found.title, artist: found.artist });
     if (found.lyrics !== undefined) chart.looked = true;
-    if (found.lyrics) chart = { ...(wordless ? withLyrics(chart, found.lyrics, found.seconds) : { ...chart, lyrics: found.lyrics }), lyricsFrom: SITE };
+    if (found.lyrics) chart = { ...(wordless && !isTimed(chart) ? withLyrics(chart, found.lyrics, found.seconds) : { ...chart, lyrics: found.lyrics }), lyricsFrom: SITE };
     names();
     if (found.lyrics) { lengths(); steadily(relay); }
     saveSoon();
@@ -189,7 +217,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) saveN
 
 function names() {
   $("title").textContent = song.title;
-  $("by").textContent = [song.artist, isTimed(chart) && `${Math.round(chart.bpm)} bpm`].filter(Boolean).join(", ");
+  $("by").textContent = [song.artist, isTimed(chart) && chart.bpm > 0 && `${Math.round(chart.bpm)} bpm`].filter(Boolean).join(", ");
 }
 function head() {
   document.title = `${song.title} ${hasChords(chart) ? "chords" : "tab"}`;
@@ -209,7 +237,7 @@ const WEAK = {
 let looked = false; // whether this song's words were looked for and not found
 /** Whether the lines have times, so the page can follow the music and the music the page. */
 const lined = () => isTimed(chart) || paced;
-function drawTrack() { $("track").hidden = $("loop").hidden = !lined(); $("pulse").hidden = !isTimed(chart); }
+function drawTrack() { $("track").hidden = $("loop").hidden = !lined(); $("pulse").hidden = !isTimed(chart) || !chart.beats.length; }
 
 /** Work out the rows again after the lyrics change. */
 function relay() {
@@ -218,14 +246,15 @@ function relay() {
   paced = timing === "paced";
   drawTrack();
   drawOrigin();
-  note(timing === "none" ? (chart.wordsFailed ? "The lyrics model could not be loaded, so here are the chords in order. You can paste the lyrics instead."
+  const real = chart.book?.real, quiet = mayLook() && !looked && bare({ chart }) ? "Looking for the lyrics…" : "No lyrics were found for this song.";
+  note(real ? (timing === "none" ? quiet : "") : timing === "none" ? (chart.wordsFailed ? "The lyrics model could not be loaded, so here are the chords in order. You can paste the lyrics instead."
       : "No words were heard in this song, so here are the chords in order. You can paste the lyrics.")
-    : timing === "hand" ? (chart.lyrics.trim() ? "Which word each chord sits on is a guess. Verses and choruses are matched to the chart, and chords are spread out evenly." : mayLook() && !looked && bare({ chart }) ? "Looking for the lyrics…" : "No lyrics were found for this song.")
-    : timing === "paced" ? "The lines follow the song. Which word each chord sits on is a guess."
+    : timing === "hand" ? (chart.lyrics.trim() ? "Which word each chord sits on is a guess. Verses and choruses are matched to the chart, and chords are spread out evenly." : quiet)
+    : timing === "paced" ? "The lines follow the song, but nobody timed the chords. They are only spread out over the lines, so many sit in the wrong place. Add a recording and the app will time them by listening."
     : timing === "pasted" && canFlip(chart.book.text) ? "Sites write chords over Hebrew in different directions. If the order looks backwards, turn it around."
     : timing === "words" && WEAK[chart.model] && !chart.lyrics.trim() && !chart.learned?.words ? WEAK[chart.model]
     : timing === "rough" ? "These lyrics could not be matched to the singing, so chords may sit over the wrong words."
-      : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "", timing === "pasted" && canFlip(chart.book.text) ? button("inline", "Turn the chords around", () => { rewrite(flip(chart.book.text)); relay(); saveSoon(); }) : timing === "hand" && !chart.lyrics.trim() && (looked || !mayLook() || !bare({ chart })) && button("inline", "Paste them", editBox));
+      : timing === "lines" ? "Lines are placed by their time stamps. Within a line, the chord positions are estimates." : "", timing === "pasted" && canFlip(chart.book.text) ? button("inline", "Turn the chords around", () => { rewrite(flip(chart.book.text)); relay(); saveSoon(); }) : (timing === "hand" || (real && timing === "none")) && !chart.lyrics.trim() && (looked || !mayLook() || !bare({ chart })) && button("inline", "Paste them", editBox));
   render();
   checkFit();
 }
@@ -252,7 +281,8 @@ function drawOrigin() {
     if (chart.lyricsFrom && chart.lyrics.trim()) more.push(` The words come from ${chart.lyricsFrom}, where people write lyrics down.${paced ? ` Their times fit a recording of ${clock(chart.duration)}. If your video or recording starts earlier or later, use “Line up” in the options.` : ""}`);
     if (n > 1) {
       kids.push(" ", button("inline", `Version ${book.others.pick + 1} of ${n}: show next`, () => {
-        chart = { ...bookChart(book, book.others.versions, (book.others.pick + 1) % n, chart.lyrics, paced ? chart.duration : 0), offset: chart.offset, ...(chart.looked && { looked: true }), ...(chart.lyricsFrom && { lyricsFrom: chart.lyricsFrom }), ...(chart.tab && { tab: chart.tab }), ...(chart.learned && { learned: chart.learned }) };
+        const next = bookChart(book, book.others.versions, (book.others.pick + 1) % n, chart.lyrics, paced ? chart.duration : 0);
+        chart = { ...next, book: { ...next.book, ...(book.tempo && { tempo: book.tempo, meter: book.meter }) }, offset: chart.offset, ...(chart.looked && { looked: true }), ...(chart.lyricsFrom && { lyricsFrom: chart.lyricsFrom }), ...(chart.tab && { tab: chart.tab }), ...(chart.learned && { learned: chart.learned }) };
         head();
         relay();
         saveSoon();
@@ -264,7 +294,11 @@ function drawOrigin() {
     if (chart.model === "cohere") more.push(" This browser could not run the strongest lyrics model, so a smaller one wrote down the words and may have made more mistakes. The strongest one needs Chrome or Edge on a computer with a recent graphics chip.");
     if (chart.part) more.push(` Only the first ${clock(chart.duration)} of this song was heard. Add it again and keep listening to get the rest.`);
   }
-  if (timed && book?.agree) kids.push(el("b", "", book.site ? `Heard by AI, checked against the chords from ${siteName(book.site)}.` : "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);
+  if (timed && book?.real) {
+    const { by, sung } = book.real;
+    kids.push(el("b", "", "Chords timed by musicians."), ` Researchers listened to this recording and wrote down each chord when it is played (${by}). Two experts can still hear a chord differently.`,
+      chart.lyrics.trim() ? (chart.lyricsFrom ? ` The words come from ${chart.lyricsFrom}. Their recording is as long as this one${sung ? ", and they are sung where the researchers heard singing" : ""}.` : "") + " Each line has its real time. Within a line, when each word is sung is an estimate." : "");
+  } else if (timed && book?.agree) kids.push(el("b", "", book.site ? `Heard by AI, checked against the chords from ${siteName(book.site)}.` : "Heard by AI, checked against the chord database."), ` ${Math.round(book.agree * 100)}% of the chords agree with a chart people wrote for “${book.title}”. The timing, and any other chords, are the AI's estimate.`);
   else if (timed && chart.guided) {
     const { up, sure } = chart.guided, off = Math.abs(up), far = `${off} half step${off > 1 ? "s" : ""} ${up > 0 ? "higher" : "lower"}`;
     kids.push(el("b", "", "Chords from the chart you pasted, not checked."), " AI found when each one is played. Where your chart leaves something out, such as a solo, the chords are the ones it heard.");
@@ -785,7 +819,13 @@ for (const [t, other] of [["chords", "strum"], ["strum", "chords"]]) {
   $(`tab-${t}`).onkeydown = (e) => { if (/^Arrow(Left|Right)$/.test(e.key)) { tab(other); $(`tab-${other}`).focus(); } };
 }
 
-let slots = [];
+let slots = [], idea = { chart: null, strum: null };
+/** The strumming that was heard, or else a suggestion. */
+function strum() {
+  if (chart.strum) return chart.strum;
+  if (idea.chart !== chart.chords) idea = { chart: chart.chords, strum: suggest(chart) };
+  return idea.strum;
+}
 const preview = {
   timer: 0, at: 0, bpm: 0,
   stop() { clearTimeout(this.timer); this.timer = 0; const b = $("hear"); if (b) b.textContent = "Hear the pattern"; mark(-1); },
@@ -793,7 +833,7 @@ const preview = {
     player?.pause();
     this.at = 0;
     $("hear").textContent = "Stop";
-    const v = voicings(shown.find(Boolean), view.simple)[0], { slots: s, meter } = chart.strum;
+    const v = voicings(shown.find(Boolean), view.simple)[0], { slots: s, meter } = strum();
     let due = performance.now();
     const beat = () => {
       const i = this.at++ % s.length;
@@ -813,7 +853,7 @@ function mark(i) {
 }
 
 function drawStrum() {
-  const panel = $("view-strum"), st = chart.strum;
+  const panel = $("view-strum"), st = strum();
   preview.stop();
   if (!st) {
     panel.replaceChildren(el("h2", "", isTimed(chart) ? "No clear pattern" : "No strumming yet"), el("p", "", !isTimed(chart) ? "These chords came without strumming. Add a recording and the app will work the pattern out by listening." : "The rhythm in this recording was too loose to read a repeating strum from. Try one slow downstroke per chord."));
@@ -832,7 +872,8 @@ function drawStrum() {
   grid.setAttribute("aria-label", "Pattern: " + st.slots.filter((s) => s.hit).map((s) => `${s.dir === "D" ? "down" : "up"} on ${s.count === "&" ? "and" : s.count}`).join(", "));
   const hear = button("pill", "Hear the pattern", () => (preview.timer ? preview.stop() : preview.start()));
   hear.id = "hear";
-  preview.bpm = Math.round(chart.bpm);
+  const made = !chart.strum, bpm = Math.round(made ? st.bpm : chart.bpm);
+  preview.bpm = bpm || 90;
   const pace = el("input"), label = el("span", "", `${preview.bpm} bpm`);
   Object.assign(pace, { type: "range", min: 40, max: Math.max(180, preview.bpm), value: preview.bpm });
   pace.oninput = () => { preview.bpm = +pace.value; label.textContent = `${pace.value} bpm`; };
@@ -840,10 +881,11 @@ function drawStrum() {
     : st.confidence >= 0.7 ? "This is the most common pattern. The recording varies it in places."
       : "The recording varies a lot, so treat this as a starting point.";
   panel.replaceChildren(
-    el("h2", "", `${st.meter} beats to a bar, ${Math.round(chart.bpm)} bpm`),
+    ...(made ? [el("p", "tag", "Suggested, not the song's own strumming")] : []),
+    el("h2", "", [st.eighths ? `${st.meter}/8 time` : `${st.meter} beats to a bar`, bpm && `${bpm} bpm`].filter(Boolean).join(", ")),
     el("p", "", "Strum on the arrows and let your hand pass over the strings on the dashes."),
     grid, el("div", "act", hear, el("label", "", "Practice speed", pace, label)),
-    el("p", "hint", `This is an estimate. ${sure} The hits are measured from the recording. Down or up is not heard: it follows the usual rule of a hand that never stops moving. In songs with drums, a drum hit can hide a rest.`));
+    el("p", "hint", made ? `Nobody has listened to how the guitar is strummed in this song. This pattern fits its ${bpm ? "tempo and " : ""}time signature${isTimed(chart) ? " and how often the chords change" : ""}. Add a recording and the app will work out the real one by listening.` : `This is an estimate. ${sure} The hits are measured from the recording. Down or up is not heard: it follows the usual rule of a hand that never stops moving. In songs with drums, a drum hit can hide a rest.`));
 }
 
 /* ---------- Playback ---------- */
@@ -1041,8 +1083,9 @@ function tick() {
     else if (line.node) follow(line.node, line.node.nextElementSibling, line.part);
   } else drift = null;
   if (!paced) pulse(t, paused, c);
-  if (chart.strum && !preview.timer) {
-    const st = chart.strum, b = find(chart.beats, t, (x) => x);
+  const st = strum();
+  if (st && st.steady !== false && !preview.timer) {
+    const b = find(chart.beats, t, (x) => x);
     if (paused || b < st.phase || b + 1 >= chart.beats.length) mark(-1);
     else {
       const per = st.slots.length / st.meter, part = (t - chart.beats[b]) / (chart.beats[b + 1] - chart.beats[b]);

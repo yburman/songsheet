@@ -178,6 +178,7 @@ export function align(known, heard, duration) {
     let n = 0;
     for (const l of lines) { l.words[0].t = from + ((to - from) * n) / flat.length; n += l.words.length; }
   }
+  if (stamped && !matched) spreadLines(lines, duration);
   fill(flat, duration);
   if (again.length) { for (const l of again) fill(l.words, l.words.at(-1).e ?? duration); lines.push(...again); lines.sort((a, b) => a.words[0].t - b.words[0].t); }
   return {
@@ -270,6 +271,20 @@ function sungAgain(lines, places, heard) {
     from = to;
   }
   return out;
+}
+
+/**
+ * Words of lines that only have a starting time: long words take longer, and all lines are sung about as fast as the song's quicker ones, so what is
+ * left before the next line is a rest.
+ */
+function spreadLines(lines, duration) {
+  const size = (w) => token(w.w).length + 1.5, long = (l) => l.words.reduce((n, w) => n + size(w), 0), room = lines.map((l, i) => Math.max(0, (lines[i + 1]?.t ?? duration) - l.t));
+  const rates = lines.slice(0, -1).map((l, i) => room[i] / long(l)).filter((r) => r > 0).sort((a, b) => a - b), pace = Math.min(0.16, Math.max(0.05, rates[Math.floor(rates.length * 0.2)] ?? 0.08));
+  lines.forEach((l, i) => {
+    const step = Math.min(pace, (0.95 * room[i]) / long(l));
+    let t = l.t;
+    for (const w of l.words) { w.t = t; t += size(w) * step; w.e = t; }
+  });
 }
 
 /** Give words that were not matched a time between their neighbours. */

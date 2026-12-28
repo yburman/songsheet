@@ -8,6 +8,7 @@ import { LONGEST_TAB } from "./tab/text.js";
 const VERSION = 1, LARGEST = 300_000;
 // Sent songs refer to chord kinds by their place in this list, so only ever add to its end.
 export const QUALITIES = ["7", "9", "11", "13", "", "m", "maj7", "m7", "dim", "aug", "sus2", "sus4", "7sus4", "maj9", "m9", "dim7", "m7b5", "add9", "5", "6", "m6", "add11", "m11", "madd9", "mmaj7"];
+const BY = "by "; // before the name of the researchers who timed a chart
 const COUNTS = { 2: ["", "&"], 4: ["", "e", "&", "a"] };
 const PER_CODE = 1100; // bytes in one scannable code; more makes the squares too fine for a phone
 export class BadLink extends Error {}
@@ -84,8 +85,10 @@ export function toBytes(song) {
   if (c.book) {
     w.int(c.book.agree === null ? (c.book.checked ? 102 : 0) : 1 + c.book.agree * 100);
     w.text(c.book.title); w.text(c.book.artist);
-    w.int(c.book.sections.length);
-    for (const s of c.book.sections) { w.text(s.name); w.int(s.count); }
+    // A researchers' chart is sent as one part without chords, named after them, which earlier versions of the app can read too.
+    const { real } = c.book, parts = real ? [{ name: `${BY}${real.sung ? "+" : "-"}${real.by}`.slice(0, 40), count: 0 }] : c.book.sections;
+    w.int(parts.length);
+    for (const s of parts) { w.text(s.name); w.int(s.count); }
   }
   if (c.tab) { w.int(c.tab.source === "ai" ? 1 : 0); w.text(c.tab.text); } else if (c.book?.text) w.int(2);
   if (c.book?.text) { w.text(c.book.source); w.text(c.book.link || ""); w.text(c.book.text); }
@@ -139,6 +142,8 @@ export function fromBytes(bytes) {
     const n = r.int(103);
     if (n < 103) book = { ...(n % 102 ? { agree: (n - 1) / 100 } : { agree: null, checked: n === 102 }), title: r.text(200), artist: r.text(200), sections: r.list(200, () => ({ name: r.text(40), count: r.int(5000) })) };
   }
+  const real = book?.sections.length === 1 && !book.sections[0].count && book.sections[0].name.startsWith(BY) ? book.sections.pop().name.slice(BY.length) : null;
+  if (real) book.real = { by: real.slice(1), words: 0, sung: real[0] === "+" };
   if (r.at < bytes.length) { const n = r.int(2); if (n < 2) tab = { source: n ? "ai" : "pasted", text: r.text(LONGEST_TAB) }; }
   if (r.at < bytes.length) { // copied from a website
     const source = r.text(100) || "website", link = r.text(1000), text = r.text(LONGEST_SHEET);

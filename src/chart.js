@@ -15,6 +15,9 @@
 // `book` is there when the chord database was used: { agree, title, artist, sections: [{ name, count }], others? }.
 // `checked` tells whether the database chart's key matches the real recording's, the only sign that it belongs to the song.
 // `source` is there when the chords were copied from a website: its name, with `link` and `text`, the sheet as written (see songbook/pasted.js).
+// `real` is there when music researchers wrote the chords down with their times, by listening: { by, words, sung }, with the name of their collection, the number
+// of the lyrics on lrclib.net that go with the same recording, and whether those were compared with where the researchers heard singing.
+// `tempo` and `meter` in `book` are the recording's, for a chart without times: only a strumming suggestion uses them.
 // `agree` is the share of chords that match the recording, or null when there is no recording: then no time in the chart is real.
 import { align, parseLyrics } from "./analysis/lyrics.js";
 import { findKey } from "./analysis/chords.js";
@@ -76,6 +79,25 @@ export function bookChart(song, versions, pick = 0, lyrics = "", seconds = 0) {
     lyrics: "", offset: 0, view: { capo: 0, shift: 0, simple: false },
     book: { agree: null, checked: versions[pick].checked, title: song.title, artist: song.artist, sections: parts.map((p) => ({ name: p.name, count: p.chords.length })), others: { versions, pick } },
   }, lyrics, seconds);
+}
+
+const STEPS = 100; // the database counts time in hundredths of a second
+/** A song from the database whose chords have the times at which they are played. Its words are looked up when it is opened. */
+export function realChart(song, { by, words, seconds, sung, meter, even, eighths, beats, chords }, tempo = 0) {
+  let at = 0, last = 0;
+  const list = chords.map(([wait, root, q, bass, long]) => { at += wait; return { root, q, bass, start: at / STEPS, end: (at + long) / STEPS }; }), marks = beats.map((b) => (last += b) / STEPS);
+  const steps = marks.slice(1).map((b, i) => b - marks[i]).sort((a, b) => a - b), beat = steps[steps.length >> 1];
+  return {
+    duration: round(seconds), bpm: beat ? round(60 / beat) : tempo, beats: marks, ...(meter && { meter, phase: 0, even, eighths }), chords: list, key: findKey(list), strum: null, heard: [], wordsFailed: false,
+    lyrics: "", offset: 0, view: { capo: 0, shift: 0, simple: false }, book: { agree: 1, title: song.title, artist: song.artist, sections: [], real: { by, words, sung } },
+  };
+}
+
+/** The chart of a database song that was just loaded (see songbook/book.js). */
+export function chartOf(song, { real, charts, tempo, meter }, lyrics = "") {
+  if (real) return { ...realChart(song, real, tempo), lyrics: lyrics.slice(0, LONGEST_LYRICS) };
+  const chart = bookChart(song, charts, 0, lyrics);
+  return tempo ? { ...chart, book: { ...chart.book, tempo, meter } } : chart;
 }
 
 /**

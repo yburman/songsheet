@@ -2,12 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { bookChart, checkAgainst, isPaced, isTimed, layOut, withLyrics } from "../src/chart.js";
+import { bookChart, chartOf, checkAgainst, isPaced, isTimed, layOut, withLyrics } from "../src/chart.js";
 import { fromBytes, QUALITIES, toBytes } from "../src/share.js";
 import { match, PER_FILE, rank, read as readIndex, readSong } from "../src/songbook/book.js";
 import { inVerses, steadyTimes } from "../src/data/lrclib.js";
 import { stanzas } from "../src/songbook/lay.js";
 import { compare, parseChart, parseChord, plain, sameArtist } from "../src/songbook/match.js";
+import { suggest } from "../src/analysis/suggest.js";
+import { harte } from "../tools/harte.js";
 import { INTERVALS } from "../src/theory.js";
 
 const read = (n) => gunzipSync(fs.readFileSync(new URL(`../public/songbook/${n}.bin`, import.meta.url))).toString().split("\n");
@@ -64,7 +66,7 @@ test("checking a recording", () => {
   assert.deepEqual(bad.chords, heard);
 });
 test("the packed database", () => {
-  const list = read("index").map((l, i) => { const [title, artist, c] = l.split("\t"); return { at: i, title, artist, checked: c === "1", name: plain(title) }; });
+  const list = read("index").map((l, i) => { const [title, artist, c] = l.split("\t"); return { at: i, title, artist, checked: c !== "0", real: c > "1", whole: c === "3", name: plain(title) }; });
   assert.ok(list.length > 60000 && list.every((s) => s.title && s.artist));
   const hit = rank(list, "Wonderwall", "Oasis")[0];
   assert.ok(hit.sure);
@@ -72,8 +74,8 @@ test("the packed database", () => {
   assert.ok(!rank(list, "Wonderwall", "Nobody Atall").some((s) => s.sure));
   assert.equal(rank(list, "", "Oasis").length, 0);
   const line = read(Math.floor(hit.at / PER_FILE))[hit.at % PER_FILE];
-  assert.match(line, /^(@[\w,-]+\t)?[+-].*Emin7 G Dsus4 A7sus4/);
-  for (const n of [0, 100, 240]) for (const l of read(n)) {
+  assert.deepEqual(readSong(line).real.chords.slice(0, 4).map(([, root, q]) => `${root}${q}`), ["6m7", "9", "4sus4", "117sus4"]);
+  for (const n of [10, 100, 240]) for (const l of read(n)) {
     const { videos, charts } = readSong(l);
     assert.ok(videos.every((v) => /^[\w-]{11}$/.test(v)) && charts.length, l.slice(0, 80));
     for (const c of charts) assert.ok(parseChart(c.text).length, l.slice(0, 80));
@@ -138,4 +140,44 @@ test("careless times aren't used, and verses that run together are cut where a c
   let name = "";
   for (const r of layOut(bookChart(SONG, [{ checked: true, text: TEXT }], 0, [verse(1), chorus, verse(2), chorus].join("\n"))).rows) { name = r.name || name; if (r.words) part[name] = (part[name] ?? 0) + 1; }
   assert.deepEqual(part, { "Verse 1": 4, "Chorus 1": 2, "Verse 2": 4, "Chorus 2": 2 });
+});
+
+test("complete songs: chords with real times, in order, inside the recording", () => {
+  const index = read("index").map((l) => l.split("\t")), real = index.filter(([, , mark]) => mark > "1");
+  assert.ok(real.length > 850 && index.slice(0, real.length).every(([, , mark]) => mark > "1"));
+  let n = 0;
+  for (let k = 0; k * PER_FILE < real.length; k++) for (const [i, l] of read(k).entries()) {
+    if (k * PER_FILE + i >= real.length) break;
+    const song = readSong(l), chart = chartOf({ title: "A", artist: "B" }, song), where = index[k * PER_FILE + i].join(", ");
+    assert.ok(song.real.words > 0 && isTimed(chart) && (real[k * PER_FILE + i][2] === "2" || song.videos.length), where);
+    chart.chords.forEach((c, j) => assert.ok(c.end > c.start && c.end <= chart.duration + 0.02 && (!j || c.start >= chart.chords[j - 1].end - 0.02) && QUALITIES.includes(c.q) && c.root < 12 && c.bass < 12, `${where} ${j}`));
+    n++;
+  }
+  assert.equal(n, real.length);
+});
+
+const REAL = { by: "McGill Billboard", words: 5, seconds: 16, sung: true, meter: 4, even: true, eighths: false, beats: [100, ...Array(28).fill(50)], chords: [[100, 7, "", 7, 200], [200, 0, "", 0, 400], [400, 2, "7", 6, 200]] };
+test("a song with real times: chords go over the line that is sung then, and it survives being sent", async () => {
+  const chart = chartOf(SONG, { real: REAL }, "[00:03.00] one two three four\n[00:07.00] five six");
+  assert.deepEqual(chart.chords.map((c) => [c.root, c.start, c.end]), [[7, 1, 3], [0, 3, 7], [2, 7, 9]]);
+  const { rows, timing } = layOut(chart);
+  assert.equal(timing, "lines");
+  assert.deepEqual(rows.filter((r) => r.words).map((r) => [r.start, r.words[0].c]), [[3, [1]], [7, [2]]]);
+  const sent = fromBytes(toBytes({ id: "00000000-0000-4000-8000-000000000000", title: "A", artist: "B", youtube: null, chart })).chart;
+  assert.deepEqual(sent.book, { agree: 1, title: "A Song", artist: "Someone", sections: [], real: { by: "McGill Billboard", words: 0, sung: true } });
+  assert.equal(sent.strum, null, "a suggestion is never sent as if it was heard");
+});
+
+test("strumming is suggested from the meter and tempo, and never in place of what was heard", () => {
+  const real = chartOf(SONG, { real: REAL }), plainOne = chartOf(SONG, { charts: [{ checked: true, text: TEXT }], tempo: 170, meter: 3 });
+  const said = (s) => s.slots.map((x) => (x.hit ? x.dir : "-")).join("");
+  assert.equal(said(suggest(real)), "D-DU-UDU");
+  assert.ok(suggest(real).steady && !suggest(plainOne).steady);
+  assert.equal(said(suggest(plainOne)), "D-DUDU");
+  assert.equal(suggest({ ...real, strum: { slots: [] } }), null);
+  assert.equal(suggest(chartOf(SONG, { charts: [{ checked: true, text: TEXT }] })), null, "without a tempo there is nothing to go by");
+});
+
+test("the researchers' chord names", () => {
+  assert.deepEqual(["Bb:min7/5", "C:maj/3", "F#:sus4(b7)", "N", "G:hdim7", "D/b7", "A:(1,5)"].map(harte), [[10, "m7", 5], [0, "", 4], [6, "7sus4", 6], null, [7, "m7b5", 7], [2, "", 0], [9, "5", 9]]);
 });

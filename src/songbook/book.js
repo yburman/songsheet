@@ -19,12 +19,15 @@ export async function read(lines, turn = 8) {
   const songs = [];
   let began = performance.now();
   for (const [at, line] of lines.entries()) {
-    const [title, artist, checked] = line.split("\t");
-    songs.push({ at, title, artist, checked: checked === "1", name: plain(title) });
+    const [title, artist, mark] = line.split("\t");
+    songs.push({ at, title, artist, checked: mark !== "0", real: mark > "1", whole: mark === "3", name: plain(title) });
     if (at % 50 === 49 && performance.now() - began > turn) { await new Promise((go) => setTimeout(go)); began = performance.now(); }
   }
   return songs;
 }
+
+/** Between songs that fit equally well: the complete ones first, then those with timed chords, then those in the right key. */
+const worth = (s) => (s.whole ? 0.9 : s.real ? 0.8 : s.checked ? 0.5 : 0);
 
 /** Songs like this one, best first, from a list in order of popularity. `sure` means the title and the artist both match. */
 export function rank(songs, title, artist, most = 5) {
@@ -35,7 +38,7 @@ export function rank(songs, title, artist, most = 5) {
     if (!exact && !(want.length > 3 && s.name.startsWith(want))) continue;
     const by = act ? sameArtist(artist, s.artist) || (act.length > 3 && plain(s.artist).startsWith(act)) : false;
     if (act && !by && !exact) continue;
-    found.push({ ...s, sure: exact && by, score: (exact ? 2 : 0) + (by ? 3 : 0) + (s.checked ? 0.5 : 0) });
+    found.push({ ...s, sure: exact && by, score: (exact ? 2 : 0) + (by ? 3 : 0) + worth(s) });
   }
   return found.sort((a, b) => b.score - a.score).slice(0, most);
 }
@@ -51,20 +54,27 @@ export function match(songs, text, most = 6) {
     s.words ??= ` ${wordsOf(s.title)} | ${wordsOf(s.artist)} `;
     if (!want.every((w) => s.words.includes(` ${w}`))) continue;
     const title = s.words.slice(1, s.words.indexOf(" |")), begins = `${typed} `.startsWith(`${title} `);
-    found.push({ ...s, score: (title === typed ? 3 : begins ? 2 : title.startsWith(typed) ? 1 : 0) + (s.checked ? 0.5 : 0), place });
+    found.push({ ...s, score: (title === typed ? 3 : begins ? 2 : title.startsWith(typed) ? 1 : 0) + worth(s), place });
   }
   return found.sort((a, b) => b.score - a.score || a.place - b.place).slice(0, most);
 }
 export const find = async (text, most) => match(await index(), text, most);
 
-/** One line of the database: after an @ the ids of videos if any are known, and the charts, each marked + when its key was checked. */
+/**
+ * One line of the database: after an @ the ids of videos if any are known, after a ~ the tempo and beats in a bar, and the charts, each marked + when
+ * its key was checked. A song that was checked as a whole has after an = its chords with their real times instead (see realChart in chart.js).
+ */
 export function readSong(line) {
-  const parts = line.split("\t"), videos = parts[0][0] === "@" ? parts.shift().slice(1).split(",") : [];
-  return { videos, charts: parts.map((c) => ({ checked: c[0] === "+", text: c.slice(1) })) };
+  const parts = line.split("\t"), take = (mark) => (parts[0]?.[0] === mark ? parts.shift().slice(1) : null), videos = take("@")?.split(",") ?? [], pace = take("~")?.split(",").map(Number), real = take("=");
+  return { videos, ...(pace && { tempo: pace[0], meter: pace[1] }), ...(real && { real: JSON.parse(real) }), charts: parts.filter(Boolean).map((c) => ({ checked: c[0] === "+", text: c.slice(1) })) };
 }
-/** A song from `search` or `find`: { videos, charts: [{ text, checked }] }. `videos` are ids on YouTube, best first. */
+/** A song from `search` or `find`: { videos, tempo?, meter?, real?, charts: [{ text, checked }] }. `videos` are ids on YouTube, best first. */
 export const load = async (song) => readSong((await open(Math.floor(song.at / PER_FILE))).split("\n")[song.at % PER_FILE]);
-export const charts = async (song) => (await load(song)).charts;
+/** A song's charts for comparing with one that was heard: texts, or a list of chords. */
+export async function written(song) {
+  const { real, charts } = await load(song);
+  return real ? [real.chords.map(([, root, q, bass]) => ({ root, q, bass }))] : charts.map((c) => c.text);
+}
 /** The ids of a song's videos on YouTube, going by both of its names. Some may not play on other sites. */
 export async function videosOf(title, artist) {
   const [top] = await search(title, artist);

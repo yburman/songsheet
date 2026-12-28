@@ -2,7 +2,7 @@
 import { analyze, canSeparate, Problem } from "./analysis/index.js";
 import { moved, parseLyrics } from "./analysis/lyrics.js";
 import { languageOf } from "./analysis/words.js";
-import { bookChart, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, retime, tabChart } from "./chart.js";
+import { chartOf, checkAgainst, isTimed, LONGEST_LYRICS, makeChart, hasChords, retime, tabChart } from "./chart.js";
 import * as library from "./data/library.js";
 import { SITE } from "./data/lrclib.js";
 import { removed } from "./data/online.js";
@@ -12,7 +12,7 @@ import { startLearning, taught, withText } from "./data/spread.js";
 import { kin, trust } from "./learn.js";
 import { BadLink, isSent, receive } from "./share.js";
 import { names, sources, videoDetails, videoId } from "./sources.js";
-import { charts, find, match, search } from "./songbook/book.js";
+import { find, load, match, search, written } from "./songbook/book.js";
 import { sameSong } from "./songbook/match.js";
 import { chordPage, LONGEST_PASTE, pastedChart, readPaste, siteName } from "./songbook/pasted.js";
 import { clean, hasTab, LONGEST_TAB } from "./tab/text.js";
@@ -150,7 +150,7 @@ async function look() {
     const input = Object.assign(el("input"), { type: "radio", name: "match", value });
     return { input, node: el("label", "option", input, el("span", "", el("b", "", name), el("small", "", about))) };
   };
-  const options = found.map((s, i) => option(i, `${s.title}, ${s.artist}`, !s.sure && artist.trim() ? "Not the same name or artist." : s.checked ? "Likely right: its key matches the real recording." : "Unconfirmed: the chords may belong to another song."));
+  const options = found.map((s, i) => option(i, `${s.title}, ${s.artist}`, !s.sure && artist.trim() ? "Not the same name or artist." : s.real ? "Timed by musicians on the real recording." : s.checked ? "Its key matches the real recording. The chords have no times." : "Unconfirmed: the chords may belong to another song."));
   if (found.length) {
     options.push(option("", "None of these", "Use only my recording."));
     // Only a match on title, artist and key is chosen without asking.
@@ -202,9 +202,11 @@ async function findSongs() {
   try { own = match(await library.list(), text, 4); } catch { /* the library says so itself */ }
   try { book = (await find(text, 8)).filter((s) => !own.some((o) => sameSong(o, s))).slice(0, 6); } catch (e) { trouble = e.message; }
   if (mine !== finding) return;
+  const from = (kind) => book.filter(kind).map((s) => pickRow(s.title, `${s.artist}${s.checked ? "" : ", may be another song"}`, () => addFromBook(s)));
   const part = (name, rows) => (rows.length ? [el("h3", "", name), el("ul", "", ...rows)] : []);
   show(...part("Your songs", own.map((s) => pickRow(s.title, s.artist, () => { clearForm(); location.hash = s.id; }))),
-    ...part("Chord database", book.map((s) => pickRow(s.title, `${s.artist}${s.checked ? "" : ", unconfirmed"}`, () => addFromBook(s)))),
+    ...part("Complete: chords, words and video", from((s) => s.whole)), ...part("Chords and words in time, may lack a video", from((s) => s.real && !s.whole)),
+    ...part("Not checked: chords without their times", from((s) => !s.real)),
     ...(own.length || book.length ? [] : [el("p", "help", trouble || (text.length > 1 ? "Not in your songs or the chord database. Press Search to look on YouTube." : ""))]));
 }
 /** A song picked from the chord database opens right away. Its video and its lyrics are looked up there. */
@@ -214,7 +216,7 @@ async function addFromBook(s) {
   adding = true;
   fail("");
   try {
-    const song = await library.save(await taught({ id: crypto.randomUUID(), title: s.title, artist: s.artist, youtube: null, chart: bookChart(s, await charts(s)) }));
+    const song = await library.save(await taught({ id: crypto.randomUUID(), title: s.title, artist: s.artist, youtube: null, chart: chartOf(s, await load(s)) }));
     clearForm();
     location.hash = song.id;
   } catch (e) { fail(e.message); } finally { adding = false; }
@@ -383,7 +385,7 @@ form.onsubmit = async (e) => {
   if (!added && !shared) {
     fail("");
     try {
-      const song = await library.save(await taught({ ...about, chart: pasted ? { ...pasted, ...(tab && { tab }) } : match ? { ...bookChart(match, await charts(match), 0, lyrics), ...(tab && { tab }) } : tabChart(tab) }));
+      const song = await library.save(await taught({ ...about, chart: pasted ? { ...pasted, ...(tab && { tab }) } : match ? { ...chartOf(match, await load(match), lyrics), ...(tab && { tab }) } : tabChart(tab) }));
       clearForm();
       location.hash = song.id;
     } catch (err) { fail(err.message); }
@@ -426,7 +428,7 @@ form.onsubmit = async (e) => {
     const same = match ?? (refused ? null : found.find((s) => s.sure));
     if (pasted) chart = checkAgainst(chart, { title, artist }, [pasted.chords]);
     else if (same) {
-      try { chart = checkAgainst(chart, same, (await charts(same)).map((c) => c.text)); } catch (err) { console.warn("chord database", err); }
+      try { chart = checkAgainst(chart, same, await written(same)); } catch (err) { console.warn("chord database", err); }
     }
     if (video) { chart.offset = video.offset; if (video.part) chart.part = true; }
     if (tab) chart.tab = tab;

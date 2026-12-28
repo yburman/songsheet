@@ -45,7 +45,7 @@ export function stateAmong(songs) {
  */
 export async function improve(song, songs, recognize) {
   const { raw, learned: before, ...now } = song.chart;
-  if (before?.off || fromWebsite(song.chart)) return null; // a website's chart stays the way it was written
+  if (before?.off || fromWebsite(song.chart) || song.chart.book?.real) return null; // a website's chart stays the way it was written, and so does one by researchers
   const chart = { ...now, ...raw }, learned = {}, others = songs.filter((s) => s.id !== song.id);
   if (raw && !raw.book) delete chart.book;
   if (before?.lyrics) chart.lyrics = "";
