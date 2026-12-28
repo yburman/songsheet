@@ -61,6 +61,7 @@ export async function openSong(id, { addRecording, forget }) {
   $("home").hidden = $("about").hidden = true;
   $("player").hidden = false;
   setSpeed(1);
+  muted = false; // every song opens with its sound on
   head();
   relay();
   tab("chords");
@@ -874,6 +875,7 @@ async function usePlayer(want, start = 0) {
   $("away").hidden = want === "file" || !!getting;
   $("away").textContent = want === "video" ? "Hide video and sound" : song.youtube ? "Show video" : "Find a video for sound";
   $("play").disabled = true;
+  $("mute").hidden = want === "silent";
   drawTrack();
   drawSource();
   let next;
@@ -889,6 +891,7 @@ async function usePlayer(want, start = 0) {
   player = next;
   clockwork = steady(player);
   player.rate(speed);
+  setMute(muted);
   clockwork.rate(speed);
   $("play").disabled = !!getting;
   measure();
@@ -1000,6 +1003,8 @@ function tick() {
   if (aim !== null && sent && (Math.abs(heard() - aim) < 1 || Date.now() - sent > 2000)) aim = null;
   const t = now(), paused = player?.paused ?? true;
   offerTop(paused);
+  // The video has a mute button of its own, and tells late about ours.
+  if (mode === "video" && Date.now() - mutedAt > 1500 && player?.muted === !muted) { muted = !muted; drawMute(); }
   if (!exact()) glide(t, paused);
   if (!lined()) return;
   if (loop?.to != null && !paused && aim === null && (t >= loop.end - 0.03 || t < loop.start - 0.5)) seek(loop.start);
@@ -1330,6 +1335,21 @@ function setSpeed(s) {
   $("speed").classList.toggle("on", s !== 1);
 }
 $("speed").onclick = () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]);
+
+/** Without its sound the song plays on, so the page keeps moving in time with it. */
+let muted = false, mutedAt = 0;
+function setMute(on) {
+  muted = on;
+  mutedAt = Date.now();
+  player?.mute?.(on);
+  drawMute();
+}
+function drawMute() {
+  $("mute").classList.toggle("on", muted);
+  $("mute").title = muted ? "Turn the sound on" : "Mute";
+  $("mute").setAttribute("aria-label", $("mute").title);
+}
+$("mute").onclick = () => setMute(!muted);
 
 // First press marks the start line, the second the end line, the third clears it.
 $("loop").onclick = () => {

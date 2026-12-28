@@ -199,6 +199,7 @@ footer { position: fixed; z-index: 2; bottom: 0; left: 0; right: 0; background: 
 .ctl.on { color: var(--chord); }
 #play { width: 56px; height: 56px; border-radius: 50%; background: var(--chord); color: var(--on-chord); padding: 14px; }
 #play path { fill: currentColor; stroke: none; } #play .s, .playing #play .p { display: none; } .playing #play .s { display: block; }
+#mute { margin: 0 -.5rem; color: var(--soft); } #mute:hover { color: var(--text); } #mute.on { color: var(--chord); } #mute:not(.on) .x, #mute.on .w { display: none; }
 
 .menu > * { display: flex; padding: 0; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; min-height: 3.25rem; border-bottom: 1px solid var(--line); font-weight: 600; text-align: left; }
 .menu > a { color: var(--text) !important; text-decoration: none; } .menu small { color: var(--soft); font-size: .9375rem; font-weight: 500; } .menu .line > span { display: flex; gap: .5rem; }
@@ -208,7 +209,7 @@ footer { position: fixed; z-index: 2; bottom: 0; left: 0; right: 0; background: 
 #smaller, #larger, #leave { display: none; min-width: 3.5rem; }
 .stage header, .stage #shapes, .stage #origin, .stage #learned, .stage #note, .stage #source, .stage .track, .stage #speed, .stage #loop, .stage #show, .stage #pane-tab .bar, .stage #tab-origin { display: none; }
 .stage #source.need:not([hidden]) { display: flex; }
-.stage #smaller, .stage #larger, .stage #leave { display: block; } .stage #play { order: -1; }
+.stage #smaller, .stage #larger, .stage #leave { display: block; } .stage :is(#play, #mute) { order: -1; }
 .stage #sheet, .stage #view-strum { padding-top: max(1.25rem, env(safe-area-inset-top)); }
 
 dialog { margin: auto auto 0; max-height: 92dvh; width: min(100%, 34rem); max-width: none; border: 0; background: var(--panel); color: var(--text); border-radius: 20px 20px 0 0; padding: 1.25rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom)); }
@@ -240,7 +241,7 @@ dialog .primary { width: 100%; } dialog .done { margin-top: .75rem; } #arriving 
   .tools { gap: .4rem; } .pill { padding: 0 .75rem; font-size: .875rem; } .tools .switch { font-size: .875rem; } .switch button { padding: 0 .55rem; }
   .tools, .tabs #add-tab, footer #source { display: none; } .tabs { margin-top: 0; }
   footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 .75rem; padding: .35rem 1rem calc(.45rem + env(safe-area-inset-bottom)); }
-  #pulse { order: -2; width: 100%; } .controls { display: contents; } #play { order: -1; width: 48px; height: 48px; padding: 11px; } .track { flex: 1 1 6rem; margin: 0; } #total { display: none; } .ctl { min-width: 2.75rem; }
+  #pulse { order: -2; width: 100%; } .controls { display: contents; } #mute { order: -1; } #play { order: -1; width: 48px; height: 48px; padding: 11px; } .track { flex: 1 1 6rem; min-width: 0; margin: 0; } #total { display: none; } .ctl { min-width: 2.75rem; }
   .strum.many { flex-wrap: wrap; } .strum.many .slot { flex: 0 0 12.5%; }
 }
 @media (min-width: 900px) {
@@ -272,7 +273,7 @@ footer { touch-action: none; -webkit-user-select: none; user-select: none; } #se
 #player.low { padding-bottom: 5rem; }
 #player.low footer { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 0 1rem; padding: .3rem .5rem calc(.35rem + env(safe-area-inset-bottom)) 1rem; }
 .low footer :is(#source, #count, #track, .ctl, #away) { display: none !important; } .low.stage footer #leave { display: block !important; min-width: 0; }
-.low footer .controls { display: contents; } .low footer #play { order: -1; flex: none; } .low footer #pulse { order: 0; flex: 1; width: auto; min-width: 0; margin: 0; padding: 0; justify-content: flex-start; } .low #coming { min-width: 0; }
+.low footer .controls { display: contents; } .low footer :is(#play, #mute) { order: -1; flex: none; } .low footer #pulse { order: 0; flex: 1; width: auto; min-width: 0; margin: 0; padding: 0; justify-content: flex-start; } .low #coming { min-width: 0; }
 .low footer #fold { position: static; flex: none; order: 9; margin-left: auto; } .low #fold svg { rotate: 180deg; }
 
 /* Phones: while the chords are playing, the bar at the top leaves too. Pausing brings it back. */
@@ -296,7 +297,7 @@ footer { touch-action: none; -webkit-user-select: none; user-select: none; } #se
   .docked[data-corner~=right] #player { padding-right: calc(var(--vw) + env(safe-area-inset-right)); max-width: none; } .docked[data-corner~=left] #player { padding-left: calc(var(--vw) + env(safe-area-inset-left)); max-width: none; }
   [data-corner~=top] #video { top: env(safe-area-inset-top); }
   #player footer { display: flex; flex-wrap: nowrap; align-items: center; gap: 0 1rem; padding: .3rem 3.5rem calc(.35rem + env(safe-area-inset-bottom)) 1rem; } #player footer:has(#source.need) { flex-wrap: wrap; justify-content: center; }
-  footer .controls { display: contents; } footer #play { order: -1; margin: 0; flex: none; } footer #count { display: none; } footer #pulse { order: 0; margin: 0; padding: 0; } footer #track { flex: 1; margin: 0; } footer #source:not(.need) { display: none; } footer .ctl { min-width: 2.75rem; }
+  footer .controls { display: contents; } footer #mute { order: -1; } footer #play { order: -1; margin: 0; flex: none; } footer #count { display: none; } footer #pulse { order: 0; margin: 0; padding: 0; } footer #track { flex: 1; margin: 0; } footer #source:not(.need) { display: none; } footer .ctl { min-width: 2.75rem; }
   #fold { top: 50%; translate: 0 -50%; } .low #fold { translate: none; }
   .playing #show, .playing #origin { visibility: hidden; }
   .docked:has(dialog[open]) #video { left: calc(100% - var(--vw) - env(safe-area-inset-right)); }

@@ -57,6 +57,7 @@ Needs Node 22 or newer. `npm install`, then `npm run dev`. `npm test` runs the c
 | Sending songs between devices | `src/share.js`, `src/ui/send.js` | |
 | Sharing songs with other people | `src/data/shared.js`, `src/ui/shared.js` | encrypted with the key |
 | Searching YouTube | `src/data/youtube.js`, `src/ui/youtube.js` | |
+| Playing along: the recording, YouTube or no sound, with speed and mute | `src/ui/players.js`, playback in `src/ui/song.js` | |
 | Songs on the device | `src/data/library.js` | |
 | Pages | `index.html`, `src/main.js`, `src/ui` | |
 | Opening without a connection, and staying whole through an update | `src/sw.js`, filled in by `vite.config.js` | |

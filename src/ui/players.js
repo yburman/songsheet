@@ -1,4 +1,4 @@
-// Two ways to play along, with the same controls: { play, pause, time, seek, paused, rate, close }.
+// Two ways to play along, with the same controls: { play, pause, time, seek, paused, rate, close }. The two with sound also have { mute, muted }.
 export function filePlayer(blob, { onChange, onError }) {
   const audio = new Audio(), url = URL.createObjectURL(blob);
   audio.src = url;
@@ -9,6 +9,7 @@ export function filePlayer(blob, { onChange, onError }) {
     play: () => audio.play().catch(() => {}), pause: () => audio.pause(),
     get time() { return audio.currentTime; }, get paused() { return audio.paused; },
     seek: (t) => { audio.currentTime = t; }, rate: (r) => { audio.defaultPlaybackRate = audio.playbackRate = r; },
+    mute: (on) => { audio.muted = on; }, get muted() { return audio.muted; },
     close: () => { audio.pause(); audio.removeAttribute("src"); URL.revokeObjectURL(url); },
   };
 }
@@ -45,6 +46,7 @@ export async function youtubePlayer(id, holder, { onChange, onError, controls = 
     get time() { return player.getCurrentTime() || 0; }, get length() { return player.getDuration() || 0; }, get speed() { return player.getPlaybackRate?.() || 1; }, get running() { return player.getPlayerState() === 1; }, get ended() { return player.getPlayerState() === 0; },
     get paused() { return ![1, 3].includes(player.getPlayerState()); },
     seek: (t) => player.seekTo(t, true), rate: (r) => player.setPlaybackRate(r),
+    mute: (on) => (on ? player.mute() : player.unMute()), get muted() { return player.isMuted?.(); },
     close: () => { player.destroy(); holder.replaceChildren(); },
   };
 }

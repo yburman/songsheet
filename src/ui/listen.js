@@ -72,6 +72,7 @@ export async function listen(stream, id, holder, { speed, language, known, chord
       youtubePlayer(id, holder, { onChange: () => {}, onError, controls: 0 }).then((p) => {
         if (signal.aborted) return p.close();
         player = p;
+        p.mute(false); // YouTube may remember that a song was muted, and then there would be nothing to hear
         const left = [], right = [], halve = halver(), asked = performance.now();
         let waiting = [], rate = null, taken = 0, offset = -Infinity, last = p.time, moved = -Infinity, moves = [], closing = false;
         const drift = []; // the same difference as `offset`, for every 10 s of the song
